@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 1.9.0
+First Person Enhanced for VODKA/LMB/Tequila 1.9.1
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -30,7 +30,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    falling, parachuting or in melee. It only joins a turn the game itself has
    started. It also waits during melee swings, and for 2.5 seconds after the
    interact key (E, Right arrow or D-pad right), so the character can line up
-   with an item you pick up.
+   with an item you pick up. While your body is thrown around (crash, fall, jump,
+   dive, getting up, in water) it keeps off, too, and for 1 second after that.
    Switch it off in the VISE menu: Fast body turn in first person.
 
 3. Fixes for two VODKA first-person bugs (part of View Memory)
@@ -341,6 +342,12 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+1.9.1  Fix: the view could start spinning in first person after a car crash, a
+       jump or a dive into water. The fast body turn now keeps off while your
+       body is thrown around, and for 1 second after that. Tested in a
+       simulation, not yet confirmed with a real crash or dive in the game.
+       Updating from 1.9.0: replace scripts\firstperson_turn.luau. From older
+       versions: close the game and replace all three files.
 1.9.0  New, only for Tequila's native version (see 14): change the view without
        Tequila's "First person" / "Third person" message (off by default), and
        set the first-person FOV in the VISE menu. Little tested so far.

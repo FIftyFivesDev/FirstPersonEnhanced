@@ -1,5 +1,5 @@
 --!strict
--- FirstPersonTurn 1.8: in first person on foot, your body turns as fast as your camera.
+-- FirstPersonTurn 1.9: in first person on foot, your body turns as fast as your camera.
 --
 -- The game turns the character slowly (about 250-350 deg/s outside, slower at home),
 -- and the first-person view can only turn so far from the body, so fast mouse turns
@@ -17,6 +17,8 @@
 --   it pauses until the game is seen turning the body freely again.
 --   It only joins a turn the game itself has started (never moves a held body).
 --   After the interact key (picking up cash...) and during melee attacks it waits.
+--   While the body is thrown around (crash, fall, jump, dive, water, getting up, in a
+--   vehicle) it keeps off, and for STEADY_S after that.
 
 local TAG = "fpturn: "
 local TURN_DPS = 1800      -- max body turn speed we apply (game: ~300)
@@ -181,6 +183,52 @@ local function swinging(ped: string): boolean
     return clock < melee_until
 end
 
+-- The game throws the body around: crash, fall, jump, dive, water, getting up. The view
+-- hangs on the body then, so a tumbling body looks like the player turning the camera;
+-- following it would turn the body, which turns the view again: it spins. Checked in
+-- every tick, also in third person and while seated, because the wait counts from its end.
+-- (Not PED::IS_PED_EVASIVE_DIVING: it also writes to a pointer and faults with "h->b".)
+local UNSTEADY = {
+    { "PED::IS_PED_RAGDOLL", "ragdoll" },
+    { "TASK::IS_PED_GETTING_UP", "getting up" },
+    { "PED::IS_PED_FALLING", "falling" },
+    { "PED::IS_PED_FALLING_OVER", "falling over" },
+    { "PED::IS_PED_JUMPING", "jumping" },
+    { "PED::IS_PED_LANDING", "landing" },
+    { "PED::IS_PED_DIVING", "diving" },
+    { "PED::IS_PED_SWIMMING", "swimming" },
+    { "PED::IS_PED_SWIMMING_UNDER_WATER", "under water" },
+    { "PED::IS_PED_CLIMBING", "climbing" },
+    { "PED::IS_PED_VAULTING", "vaulting" },
+    { "PED::IS_PED_IN_PARACHUTE_FREE_FALL", "free fall" },
+    { "PED::IS_PED_JUMPING_OUT_OF_VEHICLE", "jumping out of a vehicle" },
+}
+local STEADY_S = 1.0 -- hands off this long after the last of them
+local AIR_S = 0.2    -- shorter hops (stairs, kerbs) do not count as being in the air
+local steady_at = -math.huge
+local air_for = 0.0
+local function unsteady(ped: string, dt: number): string?
+    local why: string? = nil
+    for _, s in UNSTEADY do
+        if is_true(s[1], "h->b", ped) then
+            why = s[2]
+            break
+        end
+    end
+    air_for = if is_true("ENTITY::IS_ENTITY_IN_AIR", "h->b", ped) then air_for + dt else 0
+    if why == nil and air_for >= AIR_S then
+        why = "in the air"
+    end
+    if why == nil and is_true("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false) then
+        why = "in a vehicle"
+    end
+    if why ~= nil then
+        steady_at = clock + STEADY_S
+        return why
+    end
+    return if clock < steady_at then "just after that" else nil
+end
+
 -- Situations where the game must keep control of the body's heading.
 local function blocked(ped: string): boolean
     local oka, inscene = call("ANIMSCENE::IS_ENTITY_PLAYING_ANIM_SCENE", "h,i32,h->b", ped, 31, NULL_SCENE)
@@ -212,12 +260,18 @@ end
 vise.on_tick(function(dt: number)
     if not started then
         started = true
-        log("ready (1.8)")
+        log("ready (1.9)")
     end
     if dt <= 0 then
         return
     end
     clock += dt
+
+    local okp, ped = call("PLAYER::PLAYER_PED_ID", "->h")
+    local loose: string? = nil
+    if enabled and okp and type(ped) == "string" and vise.native.handle_valid(ped) then
+        loose = unsteady(ped, dt)
+    end
 
     if not enabled or (scene_until > 0 and vise.time.clock() < scene_until) or not is_true("CAMERA::_IS_IN_FULL_FIRST_PERSON_MODE", "->b") then
         prev_yaw = nil
@@ -242,6 +296,16 @@ vise.on_tick(function(dt: number)
         since_look += dt
     end
     prev_yaw = yaw
+    if loose ~= nil then
+        if loose ~= "just after that" then
+            note(loose)
+        end
+        since_look = math.huge -- the view moved with the body, not by the player
+        last_set = nil
+        prev_heading = nil
+        engaged = false
+        return
+    end
     if interacting() then
         note("interact key")
         last_set = nil
@@ -256,7 +320,6 @@ vise.on_tick(function(dt: number)
         return
     end
 
-    local okp, ped = call("PLAYER::PLAYER_PED_ID", "->h")
     if not okp or type(ped) ~= "string" or not vise.native.handle_valid(ped) then
         return
     end

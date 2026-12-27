@@ -177,7 +177,9 @@ Changes apply at once and are kept between sessions.
 REQUIREMENTS
 - VODKA, Larp More Better or Tequila, with VISE. Tested on VODKA 0.9.2 with VISE
   0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 with VISE 0.9.10, GTA VI build
-  1.0.2.1. Support for Larp More Better and Tequila has had little testing.
+  1.0.2.1.
+  New versions are now mainly tested on Tequila. The other launchers are still
+  supported, but get less testing, so please report problems there.
 - For the settings: VISE's menu (vise-menu, part of VISE). Without it all
   settings keep their defaults.
 - VODKA "First-person view" ON (see INSTALL, step 2)

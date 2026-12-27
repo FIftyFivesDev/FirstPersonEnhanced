@@ -4,6 +4,8 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 
 **Version 1.9.1.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
 
+**Mainly tested on Tequila.** The other launchers are still supported, but new versions get less testing there. Please report problems.
+
 ## What it does
 
 - Remembers first person separately for on foot and in vehicles

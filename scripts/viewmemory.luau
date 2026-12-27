@@ -20,7 +20,7 @@
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.49"
+local VERSION = "1.51"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -1033,6 +1033,27 @@ local COVER_AGAIN_S = 0.5 -- first person may still be on its way back this long
 local AIM_COVER_S = 0.15     -- cover this soon after the start of an aim comes from the aim
 local AIM_COVER_END_S = 0.25 -- cover still there this long after the aim is real
 
+-- So does a shot from the hip next to a car, but at any time (live: 0.4 s, view
+-- jumped to third person and back). Cover that starts with the trigger down or just let
+-- go has to last, unless the cover button was pressed (stock layout: Q, Mouse5, RB).
+local shot: any = { AFTER_S = 0.6, LASTS_S = 0.6, KEY_S = 1.0, ago = math.huge, key_ago = math.huge, cover_for = 0.0, by = false }
+function shot.tick(dt: number, task_before: boolean, task: boolean)
+    shot.ago = if vise.input.is_down("LMB") or vise.input.pad_is_down("RT") then 0 else shot.ago + dt
+    shot.key_ago = if vise.input.is_down(0x51) or vise.input.is_down(0x06) or vise.input.pad_is_down("RB") then 0 else shot.key_ago + dt
+    if task and not task_before then
+        shot.cover_for = 0
+        shot.by = shot.ago <= shot.AFTER_S
+    elseif task then
+        shot.cover_for += dt
+    elseif shot.by then
+        shot.by = false
+        log(string.format("cover for %.2f s while shooting: ignored", shot.cover_for + dt))
+    end
+    if shot.by and (shot.key_ago <= shot.KEY_S or shot.cover_for >= shot.LASTS_S) then
+        shot.by = false
+    end
+end
+
 local cover_task = false
 local cover_real = false -- cover_task, and not just from aiming
 local cover_by_aim = false
@@ -1053,7 +1074,8 @@ local function cover_tick(dt: number, ped: string, seated: boolean, aiming: bool
     elseif not task_before and aiming and aim_for - dt <= AIM_COVER_S then
         cover_by_aim = true
     end
-    cover_real = cover_task and not cover_by_aim
+    shot.tick(dt, task_before, cover_task)
+    cover_real = cover_task and not cover_by_aim and not shot.by
     if in_cover then
         cover_off_for = if cover_task then 0 else cover_off_for + dt
         if seated or not third_cover or cover_off_for >= COVER_BACK_S then

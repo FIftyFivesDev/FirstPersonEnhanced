@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 1.9.1
+First Person Enhanced for VODKA/LMB/Tequila 1.9.2
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -104,7 +104,9 @@ VODKA's "First-person view" must be ON (see INSTALL).
    half a second after you leave it. The screen goes black for a moment both ways
    to hide the camera jump, with a shorter fade than elsewhere so it does not
    cost you time in a gunfight. Press F7 in cover if you want first person anyway.
-   Aiming close to a wall, railing or car does not count as cover.
+   Aiming close to a wall, railing or car does not count as cover, nor does
+   shooting from the hip there. While you shoot, cover counts at once with the
+   cover button (Q, Mouse5 or RB in the stock layout), else after 0.6 seconds.
    Switch it off in the VISE menu: Third person in cover. You then stay in first
    person, but the game often drops you out of cover.
 
@@ -344,6 +346,14 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+1.9.2  Fix: shooting from the hip next to a car, wall or railing could jump to
+       third person and back, as if you had taken cover.
+       The 1.9.1 fix is now confirmed in the game for a fall with ragdoll and
+       getting up; a car crash and a dive into water are not confirmed yet.
+       New versions are now mainly tested on Tequila.
+       Updating from 1.9.1: replace scripts\viewmemory.luau. From 1.9.0: also
+       scripts\firstperson_turn.luau. From older versions: close the game and
+       replace all three files.
 1.9.1  Fix: the view could start spinning in first person after a car crash, a
        jump or a dive into water. The fast body turn now keeps off while your
        body is thrown around, and for 1 second after that. Tested in a

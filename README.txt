@@ -1,5 +1,5 @@
-VODKA/LMB/Tequila First Person Enhanced 1.9.0
-==============================================
+First Person Enhanced for VODKA/LMB/Tequila 1.9.0
+=================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
 also choose your own camera key, and the settings are in the VISE menu (F4).
@@ -69,7 +69,7 @@ VODKA's "First-person view" must be ON (see INSTALL).
    also when you rebind it while playing. With RS unbound, or bound only to the
    mouse wheel, nothing is pressed and aims start from the shoulder; a wheel
    notch is not noticed as a change.
-   Switch it off in the VISE menu: VODKA/LMB/Tequila First Person Enhanced ->
+   Switch it off in the VISE menu: First Person Enhanced for VODKA/LMB/Tequila ->
    Remember aiming mode. When off, aiming behaves exactly as without the mod.
 
 6. Smooth view switches
@@ -83,7 +83,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    The game plays a short "blink" on some camera cuts, for example when you
    take out the phone. Through VODKA it shows as a black flash. This removes it,
    in first and third person. Switch it on or off at any time in the VISE menu:
-   VODKA/LMB/Tequila First Person Enhanced -> Remove camera-cut blink (EXPERIMENTAL).
+   First Person Enhanced for VODKA/LMB/Tequila -> Remove camera-cut blink
+   (EXPERIMENTAL).
    Experimental means: it removes the blink everywhere, not only for the phone,
    and has had little testing. If a camera change looks wrong, switch it off.
    It only works on game build 1.0.2.1; on any other build it does nothing.
@@ -157,7 +158,7 @@ VODKA's "First-person view" must be ON (see INSTALL).
    If a Tequila update moves these values, the pack goes back to F7 by itself and
    the entries are not shown.
 
-SETTINGS (F4 -> Extensions -> VODKA/LMB/Tequila First Person Enhanced)
+SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
 - Change camera key                                  V if free    (see 10)
@@ -344,6 +345,8 @@ CHANGES
        Tequila's "First person" / "Third person" message (off by default), and
        set the first-person FOV in the VISE menu. Little tested so far.
        Nothing changes in VODKA, Larp More Better and Tequila classic.
+       New name: First Person Enhanced for VODKA/LMB/Tequila, also in the F4
+       menu. Your settings stay.
        Updating from 1.8.0: close the game and replace mods\ViewMemory.dll and
        scripts\viewmemory.luau. From older versions: replace all three files.
 1.8.0  New: works with Tequila, too, in its classic and its native version. See

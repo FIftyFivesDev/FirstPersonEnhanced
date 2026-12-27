@@ -1,4 +1,4 @@
-# VODKA/LMB/Tequila First Person Enhanced
+# First Person Enhanced for VODKA/LMB/Tequila
 
 Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB / LARP) and Tequila in GTA VI. Needs VISE. Single player only.
 
@@ -19,7 +19,7 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 2. Copy the `mods` and `scripts` folders into your VODKA folder (`%LOCALAPPDATA%\VODKA`), your Tequila folder, or the `bin` folder of LMB.
 3. Turn on "First-person view" in the launcher's settings, then restart the game.
 
-Settings: F4 > Extensions > VODKA/LMB/Tequila First Person Enhanced.
+Settings: F4 > Extensions > First Person Enhanced for VODKA/LMB/Tequila.
 
 ## Files
 

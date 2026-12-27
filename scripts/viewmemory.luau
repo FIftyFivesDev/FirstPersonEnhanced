@@ -1,5 +1,5 @@
 --!strict
--- ViewMemory (game side), part of VODKA/LMB/Tequila First Person Enhanced.
+-- ViewMemory (game side), part of First Person Enhanced for VODKA/LMB/Tequila.
 --
 -- Tells ViewMemory.dll whether the player is on foot, in a vehicle or throwing.
 -- The DLL remembers VODKA's F7 first-person state per context and restores it by
@@ -20,7 +20,7 @@
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.48"
+local VERSION = "1.49"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -166,7 +166,7 @@ local bridge: any = nil
 local okmenu, MenuBridge = pcall(require, "menu_bridge")
 if okmenu and type(MenuBridge) == "table" then
     bridge = (MenuBridge :: any).new()
-    local page = bridge:add_menu("vodka_first_person_enhanced", "VODKA/LMB/Tequila First Person Enhanced",
+    local page = bridge:add_menu("vodka_first_person_enhanced", "First Person Enhanced for VODKA/LMB/Tequila",
         "First-person view memory, weapon sight options and camera fixes.")
     page:add_toggle("remember_sights", "Remember aiming mode",
         "Remembers shoulder aim or sights (scope / iron sights) and restores it on the next RMB aim. Default: On.",

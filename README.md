@@ -1,0 +1,34 @@
+# VODKA/LMB/Tequila First Person Enhanced
+
+Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB / LARP) and Tequila in GTA VI. Needs VISE. Single player only.
+
+**Version 1.9.0.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
+
+## What it does
+
+- Remembers first person separately for on foot and in vehicles
+- Steady first-person camera while getting in and out of cars
+- Your body turns as fast as your mouse in first person
+- Throwing works in first person, and your aiming mode is remembered
+- One key to change the camera, smooth fades, no underwater splash
+- Tequila native: view changes without the on-screen message, and your own first-person FOV
+
+## Install
+
+1. Install VISE for your launcher (VODKA and LMB have it on their Mods page, Tequila does not include it).
+2. Copy the `mods` and `scripts` folders into your VODKA folder (`%LOCALAPPDATA%\VODKA`), your Tequila folder, or the `bin` folder of LMB.
+3. Turn on "First-person view" in the launcher's settings, then restart the game.
+
+Settings: F4 > Extensions > VODKA/LMB/Tequila First Person Enhanced.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `mods/ViewMemory.dll` | View memory, key presses, Tequila support |
+| `scripts/viewmemory.luau` | View changes, fades, cameras, menu |
+| `scripts/firstperson_turn.luau` | Fast body turn, also works alone |
+| `source/viewmemory.c` | Source code of the DLL |
+| `source/build.sh` | How to build the DLL (Zig 0.17.1) |
+
+No Rockstar Games files are included. The code was written almost entirely by an AI assistant.

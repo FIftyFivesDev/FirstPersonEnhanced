@@ -35,7 +35,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.10"
+#define VERSION "1.11"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -973,7 +973,9 @@ static BOOL find_tequila_values(void) {
         const BYTE *p = m + s->VirtualAddress, *end = p + s->Misc.VirtualSize - 32;
         for (; p < end; p++) {
             // movzx r8d, [on]; test r8b, r8b; je; cmp edx, 2; je
-            if (p[0] == 0x44 && !memcmp(p, "\x44\x0F\xB6\x05", 4) && !memcmp(p + 8, "\x45\x84\xC0\x74", 4) && !memcmp(p + 13, "\x83\xFA\x02\x74", 4)) { on = rip(p + 4); ons++; }
+            // since 0.8: ...; je; mov r8b, 1; xchg [held], r8b
+            if (p[0] == 0x44 && !memcmp(p, "\x44\x0F\xB6\x05", 4) && !memcmp(p + 8, "\x45\x84\xC0\x74", 4) &&
+                (!memcmp(p + 13, "\x83\xFA\x02\x74", 4) || !memcmp(p + 13, "\x41\xB0\x01\x44\x86\x05", 6))) { on = rip(p + 4); ons++; }
             // mov eax, [fov]; mov [rbp+x], eax; test eax, 7FFFFFFFh; je; movzx eax, [on]; test al, al
             if (p[0] == 0x8B && p[1] == 0x05 && p[6] == 0x89 && p[7] == 0x45 && !memcmp(p + 9, "\xA9\xFF\xFF\xFF\x7F\x0F\x84", 7) &&
                 !memcmp(p + 20, "\x0F\xB6\x05", 3) && p[27] == 0x84 && p[28] == 0xC0) { fov = rip(p + 2); fov_on = rip(p + 23); fovs++; }

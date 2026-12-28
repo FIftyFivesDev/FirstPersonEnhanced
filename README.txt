@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 1.9.2
+First Person Enhanced for VODKA/LMB/Tequila 1.9.3
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -179,7 +179,7 @@ Changes apply at once and are kept between sessions.
 REQUIREMENTS
 - VODKA, Larp More Better or Tequila, with VISE. Tested on VODKA 0.9.2 with VISE
   0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 with VISE 0.9.10, GTA VI build
-  1.0.2.1.
+  1.0.2.1. The native version is also tested on Tequila 0.8.1.
   New versions are now mainly tested on Tequila. The other launchers are still
   supported, but get less testing, so please report problems there.
 - For the settings: VISE's menu (vise-menu, part of VISE). Without it all
@@ -346,6 +346,11 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+1.9.3  Fix, only for Tequila's native version: after the update to Tequila 0.8 the
+       "First person" / "Third person" message came back and the first-person FOV
+       from the VISE menu did nothing. Both work again; 0.7.2 is still supported.
+       Updating from 1.9.2: close the game and replace mods\ViewMemory.dll. From
+       older versions: close the game and replace all three files.
 1.9.2  Fix: shooting from the hip next to a car, wall or railing could jump to
        third person and back, as if you had taken cover.
        The 1.9.1 fix is now confirmed in the game for a fall with ragdoll and

@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 1.9.3
+First Person Enhanced for VODKA/LMB/Tequila 1.9.4
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -161,6 +161,16 @@ VODKA's "First-person view" must be ON (see INSTALL).
    If a Tequila update moves these values, the pack goes back to F7 by itself and
    the entries are not shown.
 
+15. Works together with VISF (nothing to set up)
+   - Mouse: when VISF runs in Tequila's native version, both wanted the mouse for
+     themselves. The view twitched, and VISF's scene camera got no mouse. Now
+     Tequila keeps it and VISF gets a copy of every movement.
+   - View: during a VISF scene the game is in third person and this pack keeps
+     off: no body turn, no view changes, and the change-camera key is left to VISF,
+     which uses V, too, in some of its key presets. For first person in a scene use
+     VISF's own POV cameras. Your view comes back when the scene ends.
+   Without VISF nothing of this is active.
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -273,6 +283,10 @@ HOW IT WORKS (for the curious)
   first-person FOV change two values in Tequila's memory: first person on/off and
   its FOV. Only if the code that uses them is exactly what the DLL expects. No
   file of Tequila is changed, and after a restart Tequila starts with its own.
+- With VISF in Tequila's native version, the DLL redirects three Windows calls in
+  memory (how VISF asks for the mouse, how VISF and Tequila read it), so that both
+  get it. It also reads VISF's own log, logs\visf.log, to know when a scene runs.
+  Mouse movements are only passed on inside the game, never stored.
 - The first-person key is found automatically: VODKA's own first-person key
   setting (VODKA 0.9.1 and newer), otherwise a binding in bindings.ini, otherwise
   F7. If you switched that key off in VODKA, the views cannot be switched.
@@ -346,6 +360,13 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+1.9.4  New: works together with VISF (see 15). In Tequila's native version the
+       view twitched as soon as VISF was running, and VISF's scene camera did not
+       get the mouse. During VISF's scenes the change-camera key and the views are
+       now left to VISF, and your view comes back afterwards.
+       Updating from 1.9.2 or 1.9.3: close the game and replace
+       mods\ViewMemory.dll and scripts\viewmemory.luau. From older versions:
+       replace all three files.
 1.9.3  Fix, only for Tequila's native version: after the update to Tequila 0.8 the
        "First person" / "Third person" message came back and the first-person FOV
        from the VISE menu did nothing. Both work again; 0.7.2 is still supported.

@@ -35,7 +35,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.11"
+#define VERSION "1.12"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -534,6 +534,7 @@ static const char *fp_key_name(const Binding *key) { return usable(key) ? key->n
 // 26-30 are for switching without a key in Tequila's native version, see there: 26 = 0 not
 // possible, 1 possible, 2 in use; 27 = 1 while the view has to leave first person; 28 counts
 // the switches; 29 = 1 when the last one goes into first person; 30 = Tequila's own FOV.
+// 31 is for VISF, see there.
 #define SHARED_ADDR ((LPVOID)(ULONG_PTR)0x564D4B000000ULL)
 static volatile BYTE *g_page;
 static void publish_keys(const KeyList *k, const Binding *fp_key) {
@@ -1097,6 +1098,194 @@ static void tequila_poll(void) {
     tequila_fov(fov);
 }
 
+// ---------------------------------------------------------------- VISF (another mod)
+// 1. The mouse. Windows sends a program's raw mouse input to one window only. VISF shares it
+// where the launcher's exe reads it, but Tequila's native version reads it in its DLL: VISF
+// then takes the mouse for a window of its own, Tequila gives up its mouse thread for good
+// (the view twitches) and later takes the mouse back, so VISF's scene camera has none either.
+// Here VISF's registration is not passed on to Windows, and its window gets a copy of every
+// mouse packet Tequila reads. Nothing is touched unless both are loaded.
+// 2. The view: VISF's log tells when a scene starts and ends (byte 31 of the shared page).
+typedef UINT (WINAPI *RawData)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
+typedef BOOL (WINAPI *RawRegister)(PCRAWINPUTDEVICE, UINT, UINT);
+static RawData g_host_raw, g_visf_raw;
+static RawRegister g_visf_register;
+static HWND volatile g_sink;       // VISF's window for the mouse
+static volatile LONG g_visf_mouse; // 1 = shared, 2 = VISF was faster
+static SRWLOCK g_raw_lock = SRWLOCK_INIT;
+static RAWINPUT g_raw_sum;         // what VISF has not fetched yet, in one packet
+static BOOL g_raw_waiting;
+#define RAW_TICKET ((HRAWINPUT)(ULONG_PTR)0x564D5241) // our packet, not one of Windows' handles
+#define MOUSE_PACKET ((UINT)(sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE)))
+
+static void hand_to_visf(const void *packet) {
+    HWND sink = g_sink;
+    RAWINPUT r;
+    if (!sink) return;
+    memcpy(&r, packet, MOUSE_PACKET);
+    if (r.header.dwType != RIM_TYPEMOUSE) return;
+    AcquireSRWLockExclusive(&g_raw_lock);
+    BOOL post = !g_raw_waiting;
+    if (post) { g_raw_sum = r; g_raw_waiting = TRUE; }
+    else {
+        RAWMOUSE *s = &g_raw_sum.data.mouse, *m = &r.data.mouse;
+        if (!((s->usFlags | m->usFlags) & MOUSE_MOVE_ABSOLUTE)) { s->lLastX += m->lLastX; s->lLastY += m->lLastY; }
+        else { s->usFlags = m->usFlags; s->lLastX = m->lLastX; s->lLastY = m->lLastY; }
+        if (m->usButtonFlags & RI_MOUSE_WHEEL)
+            s->usButtonData = (USHORT)((SHORT)m->usButtonData + (s->usButtonFlags & RI_MOUSE_WHEEL ? (SHORT)s->usButtonData : 0));
+        s->usButtonFlags |= m->usButtonFlags;
+        s->ulRawButtons = m->ulRawButtons;
+    }
+    ReleaseSRWLockExclusive(&g_raw_lock);
+    if (post && !PostMessageW(sink, WM_INPUT, RIM_INPUTSINK, (LPARAM)RAW_TICKET)) {
+        AcquireSRWLockExclusive(&g_raw_lock);
+        g_raw_waiting = FALSE;
+        ReleaseSRWLockExclusive(&g_raw_lock);
+    }
+}
+
+// Tequila reads a packet.
+static UINT WINAPI host_raw(HRAWINPUT h, UINT what, LPVOID to, PUINT size, UINT header) {
+    UINT got = g_host_raw(h, what, to, size, header);
+    if (what == RID_INPUT && to && got != (UINT)-1 && got >= MOUSE_PACKET) {
+        DWORD e = GetLastError();
+        hand_to_visf(to);
+        SetLastError(e);
+    }
+    return got;
+}
+
+// VISF reads a packet: ours, or one from Windows as before.
+static UINT WINAPI visf_raw(HRAWINPUT h, UINT what, LPVOID to, PUINT size, UINT header) {
+    if (h != RAW_TICKET) return g_visf_raw(h, what, to, size, header);
+    UINT need = what == RID_HEADER ? (UINT)sizeof(RAWINPUTHEADER) : MOUSE_PACKET;
+    if (!size) { SetLastError(ERROR_INVALID_PARAMETER); return (UINT)-1; }
+    if (!to) { *size = need; return 0; }
+    if (*size < need) { *size = need; SetLastError(ERROR_INSUFFICIENT_BUFFER); return (UINT)-1; }
+    AcquireSRWLockExclusive(&g_raw_lock);
+    if (!g_raw_waiting) ZeroMemory(&g_raw_sum.data, sizeof g_raw_sum.data); // fetched already
+    memcpy(to, &g_raw_sum, need);
+    if (what == RID_INPUT) g_raw_waiting = FALSE;
+    ReleaseSRWLockExclusive(&g_raw_lock);
+    return need;
+}
+
+// VISF asks for the mouse, or gives it back: only its window is noted.
+static BOOL WINAPI visf_register(PCRAWINPUTDEVICE d, UINT n, UINT size) {
+    RAWINPUTDEVICE rest[16];
+    UINT left = 0;
+    if (!d || !n || n > 16 || size != sizeof *d) return g_visf_register(d, n, size);
+    for (UINT i = 0; i < n; i++) {
+        if (d[i].usUsagePage != 1 || d[i].usUsage != 2) { rest[left++] = d[i]; continue; }
+        wchar_t name[32] = L"";
+        if (d[i].dwFlags & RIDEV_REMOVE) g_sink = NULL;
+        else if (d[i].hwndTarget && GetClassNameW(d[i].hwndTarget, name, 32) && wcsncmp(name, L"Intimacy", 8) == 0) g_sink = d[i].hwndTarget;
+    }
+    return left ? g_visf_register(rest, left, size) : TRUE;
+}
+
+// The place where a module keeps the address of a function it imports.
+static void **import_slot(HMODULE module, const char *dll, const char *fn) {
+    const BYTE *m = (const BYTE *)module;
+    const IMAGE_NT_HEADERS64 *nt = (const IMAGE_NT_HEADERS64 *)(m + ((const IMAGE_DOS_HEADER *)m)->e_lfanew);
+    DWORD at = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!at) return NULL;
+    for (const IMAGE_IMPORT_DESCRIPTOR *d = (const IMAGE_IMPORT_DESCRIPTOR *)(m + at); d->Name; d++) {
+        if (_stricmp((const char *)(m + d->Name), dll) != 0 || !d->OriginalFirstThunk) continue;
+        const IMAGE_THUNK_DATA64 *name = (const IMAGE_THUNK_DATA64 *)(m + d->OriginalFirstThunk);
+        void **slot = (void **)(m + d->FirstThunk);
+        for (; name->u1.AddressOfData; name++, slot++)
+            if (!IMAGE_SNAP_BY_ORDINAL64(name->u1.Ordinal) &&
+                strcmp((const char *)((const IMAGE_IMPORT_BY_NAME *)(m + name->u1.AddressOfData))->Name, fn) == 0) return slot;
+    }
+    return NULL;
+}
+// Filled in by Windows yet? (A module can be seen while it is still loading.)
+static BOOL slot_ready(void **slot) {
+    MEMORY_BASIC_INFORMATION mi;
+    return slot && VirtualQuery(*slot, &mi, sizeof mi) && mi.State == MEM_COMMIT &&
+           (mi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+static BOOL slot_set(void **slot, void *to) {
+    DWORD old, x;
+    if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) return FALSE;
+    InterlockedExchangePointer(slot, to);
+    VirtualProtect(slot, sizeof *slot, old, &x);
+    return TRUE;
+}
+
+// VISF asks for the mouse when the game starts, seconds after the mods are loaded.
+static DWORD WINAPI visf_mouse_worker(LPVOID unused) {
+    (void)unused;
+    for (int i = 0; i < 6000; i++, Sleep(20)) { // 2 minutes
+        HMODULE visf = GetModuleHandleW(L"visf.dll"), host = GetModuleHandleW(L"tequila_native.dll");
+        if (!visf || !host) continue;
+        void **h = import_slot(host, "user32.dll", "GetRawInputData"), **v = import_slot(visf, "user32.dll", "GetRawInputData"),
+             **r = import_slot(visf, "user32.dll", "RegisterRawInputDevices");
+        if (!h || !v || !r) return 0; // built differently: hands off
+        if (!slot_ready(h) || !slot_ready(v) || !slot_ready(r)) continue;
+        g_host_raw = (RawData)*h; g_visf_raw = (RawData)*v; g_visf_register = (RawRegister)*r;
+        if (!slot_set(v, (void *)visf_raw) || !slot_set(h, (void *)host_raw) || !slot_set(r, (void *)visf_register)) return 0;
+        RAWINPUTDEVICE d[16];
+        UINT n = 16, got = GetRegisteredRawInputDevices(d, &n, sizeof d[0]);
+        LONG state = 1;
+        for (UINT k = 0; got != (UINT)-1 && k < got; k++) {
+            wchar_t name[32] = L"";
+            if (d[k].usUsagePage == 1 && d[k].usUsage == 2 && d[k].hwndTarget && GetClassNameW(d[k].hwndTarget, name, 32) &&
+                wcsncmp(name, L"Intimacy", 8) == 0) { g_sink = d[k].hwndTarget; state = 2; }
+        }
+        g_visf_mouse = state;
+        return 0;
+    }
+    return 0;
+}
+
+// Follows VISF's log; the page's byte 31: 0 = no VISF, 1 = there, 2 = in a scene.
+static void visf_poll(ULONGLONG now) {
+    static HANDLE f = INVALID_HANDLE_VALUE;
+    static LONGLONG at;
+    static ULONGLONG next;
+    static char line[256];
+    static int n;
+    static LONG said;
+    static BOOL scene;
+    if (now < next || !g_page) return;
+    next = now + 40;
+    if (g_visf_mouse != said) {
+        said = g_visf_mouse;
+        logf("VISF: %s", said == 1 ? "shares the mouse with Tequila" : "had the mouse before we could share it; restart the game if the view twitches");
+    }
+    if (f == INVALID_HANDLE_VALUE) {
+        wchar_t path[MAXP];
+        next = now + 1000;
+        if (!GetModuleHandleW(L"visf.dll")) return;
+        join(path, g_vodka, L"logs\\visf.log");
+        f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+        if (f == INVALID_HANDLE_VALUE) return;
+        logf("VISF: following its scenes");
+        g_page[31] = 1;
+    }
+    LARGE_INTEGER size, from;
+    if (!GetFileSizeEx(f, &size)) return;
+    BOOL was = scene;
+    if (size.QuadPart < at) { at = 0; n = 0; scene = FALSE; } // begun anew
+    while (at < size.QuadPart) {
+        char buf[4096];
+        DWORD got = 0;
+        from.QuadPart = at;
+        if (!SetFilePointerEx(f, from, NULL, FILE_BEGIN) || !ReadFile(f, buf, sizeof buf, &got, NULL) || !got) break;
+        at += got;
+        for (DWORD i = 0; i < got; i++) {
+            if (buf[i] != '\n') { if (n < (int)sizeof line - 1) line[n++] = buf[i]; continue; }
+            line[n] = 0; n = 0;
+            if (strstr(line, " intimacy: scene STARTED")) scene = TRUE;
+            else if (strstr(line, " intimacy: scene STOPPED")) scene = FALSE;
+        }
+    }
+    if (scene != was) logf("VISF: scene %s", scene ? "on" : "over");
+    g_page[31] = scene ? 2 : 1;
+}
+
 // ---------------------------------------------------------------- worker
 static DWORD WINAPI worker(LPVOID unused) {
     (void)unused;
@@ -1158,6 +1347,7 @@ static DWORD WINAPI worker(LPVOID unused) {
 
         // rebinding while playing (F10 -> Controls writes bindings.ini)
         ULONGLONG m;
+        visf_poll(now);
         const char *change = NULL; // who asks to change the camera
         if (now - bi_checked >= BINDINGS_POLL_MS) {
             bi_checked = now;
@@ -1278,6 +1468,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         HANDLE t = CreateThread(NULL, 0, worker, NULL, 0, NULL);
+        if (t) CloseHandle(t);
+        t = CreateThread(NULL, 0, visf_mouse_worker, NULL, 0, NULL);
         if (t) CloseHandle(t);
     }
     return TRUE;

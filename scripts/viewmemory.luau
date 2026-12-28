@@ -20,7 +20,7 @@
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.51"
+local VERSION = "1.53"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -91,7 +91,7 @@ local body_turn = stored("body_turn", true) -- for firstperson_turn.luau, see bo
 -- First person as a passenger while there is no fight, see "riding along".
 local ride: any = { option = stored("passenger_first", false), now = false, boarding = false }
 -- Tequila's native version: views without F7 (and its message), an FOV of our own; see tq.tick.
-local tq: any = { option = stored("tequila_direct", false), fov = 0, own_fov = 0, state = 0 }
+local tq: any = { option = stored("tequila_direct", false), fov = 0, own_fov = 0, state = 0, scene = false }
 local last_aim_sights = stored("last_aim_sights", true) -- true = sights, false = shoulder
 
 -- The view the DLL keeps per context (same defaults as the DLL), learned while
@@ -102,6 +102,7 @@ local view_of: { [string]: boolean } = {
     board = false, -- get-in animation, always third person (see player_context)
     call = false,  -- incoming call with a weapon out, the same (see phone_tick)
     cover = false, -- in cover, the same (see cover_tick)
+    scene = false, -- VISF scene, the same (see tq.scene_tick)
     ride = true,   -- passenger without a fight: for this ride only, never stored
 }
 
@@ -436,7 +437,7 @@ local toggle_token = 0
 
 -- "none": the DLL presses the first-person key when asked, but remembers no view.
 local function write_state(ctx: string)
-    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" then "throw" elseif ctx == "ride" then "none" else ctx, sight = sight_token, view_toggle = toggle_token })
+    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" then "throw" elseif ctx == "ride" then "none" else ctx, sight = sight_token, view_toggle = toggle_token })
 end
 
 local function publish(ctx: string)
@@ -485,7 +486,8 @@ end
 local function f7_pressed(ped: string)
     local was_fp = in_first_person()
     -- Behind our own camera the game's still has to be switched (1), or it lands in the sea.
-    local ours = eye_cam ~= nil or camera_is_ours(ped)
+    -- The same below VISF's camera, also when its scene starts out of one of the game's own.
+    local ours = eye_cam ~= nil or tq.scene or camera_is_ours(ped)
     local by_helper = vise.time.clock() < helper_f7_until
     helper_f7_until = 0
     player_f7 = player_f7 or not by_helper
@@ -500,7 +502,7 @@ local function f7_pressed(ped: string)
     end
     -- VODKA reads the player's key itself and switches at once: go straight to
     -- black. The DLL's presses are already covered (or plain cuts, for throws).
-    if fades_show() and ours and not by_helper and not throwing then
+    if fades_show() and ours and not tq.scene and not by_helper and not throwing then
         fade_a = 1
         fade_quick = false
         fade_until(not was_fp)
@@ -529,6 +531,27 @@ function tq.menu_tick()
     end
 end
 
+-- VISF (another mod) has a camera of its own in its scenes and changes it with V, a usual
+-- camera key here, too: both switched at once, and first person below its camera hides the
+-- head. During a scene the game is in third person, and the keys are VISF's alone.
+-- ViewMemory.dll reports the scenes: byte 31 = 0 no VISF, 1 there, 2 in a scene.
+function tq.scene_tick()
+    local now = vise.time.clock()
+    if not tq.visf and now < (tq.visf_at or 0) then
+        return
+    end
+    tq.visf_at = now + 1
+    local ok, page = pcall(function(): buffer?
+        return vise.memory.read(0x564D4B000000, 64) -- SIGHT_KEYS_ADDR
+    end)
+    local state = if ok and page ~= nil and buffer.readstring(page, 0, 8) == "VMKEYS01" then buffer.readu8(page, 31) else 0
+    tq.visf = state ~= 0
+    if tq.scene ~= (state == 2) then
+        tq.scene = state == 2
+        log(if tq.scene then "VISF scene: the view is VISF's" else "VISF scene over")
+    end
+end
+
 function tq.tick(ped: string): boolean
     if not tq.option and tq.state ~= 2 then
         return false
@@ -548,7 +571,7 @@ function tq.tick(ped: string): boolean
         return false
     elseif new then
         f7_pressed(ped)
-    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or camera_is_ours(ped)) then
+    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or camera_is_ours(ped)) then
         leave_first_person() -- the DLL has not seen it yet
     end
     return new
@@ -1237,7 +1260,7 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     if ctx == published then
         cancel_switch()
         since_publish += dt
-        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
+        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
             and fade_target == 0 and camera_is_ours(ped) then
             view_of[ctx] = fp
             vise.storage.set("view_" .. ctx, fp)
@@ -1256,7 +1279,7 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     -- Taking cover cannot wait for it: straight to black, like the player's own F7.
     -- Behind our own entry camera nobody sees the switch: no wait, no fade.
     -- Nor can a fight that starts while riding along.
-    local at_once = ctx == "cover" or eye_phase ~= nil or (published == "ride" and ctx == "vehicle")
+    local at_once = ctx == "cover" or ctx == "scene" or eye_phase ~= nil or (published == "ride" and ctx == "vehicle")
     -- Nor is there anything to hide in a cutscene, which has a camera of its own. There the
     -- player gets in and out of vehicles as well, and the screen went black for it.
     local fade = eye_phase == nil and fades_show() and published ~= nil and view_of[ctx] ~= fp
@@ -1820,6 +1843,7 @@ local body_turn_told_at = -math.huge
 
 local function body_turn_tick()
     local c = vise.time.clock()
+    local body_turn = body_turn and not tq.scene
     if body_turn ~= body_turn_told or c - body_turn_told_at >= 1 then
         body_turn_told = body_turn
         body_turn_told_at = c
@@ -1832,6 +1856,7 @@ end
 local started = false
 local function main_tick(dt: number)
     tick_clock = vise.time.clock()
+    tq.scene_tick()
     body_turn_tick()
     if not started then
         started = true
@@ -1856,13 +1881,21 @@ local function main_tick(dt: number)
     end
     fade_tick(dt, ped)
     f7_tick(dt, ped)
-    camera_key_tick(ped)
+    if not tq.scene then
+        camera_key_tick(ped)
+    end
 
     local okv, seated = pcall(vise.native.call, "PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false)
     if not okv then
         return
     end
     local fp = in_first_person()
+    if tq.scene then
+        throwing = false
+        eye_stop(false, "VISF scene")
+        context_tick(dt, ped, "scene", fp)
+        return
+    end
     fov_learn(dt, ped, seated == true, fp)
     local aiming = native_true("PLAYER::IS_PLAYER_FREE_AIMING", "i32->b", 0)
     ride.tick(dt, ped, seated == true, aiming, fp)

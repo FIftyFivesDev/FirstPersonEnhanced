@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 1.9.4
+First Person Enhanced for VODKA/LMB/Tequila 2.0.0
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -161,7 +161,7 @@ VODKA's "First-person view" must be ON (see INSTALL).
    If a Tequila update moves these values, the pack goes back to F7 by itself and
    the entries are not shown.
 
-15. Works together with VISF (nothing to set up)
+15. Works together with VISF-VISE-Port, short VISF (new in 2.0, nothing to set up)
    - Mouse: when VISF runs in Tequila's native version, both wanted the mouse for
      themselves. The view twitched, and VISF's scene camera got no mouse. Now
      Tequila keeps it and VISF gets a copy of every movement.
@@ -169,7 +169,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
      off: no body turn, no view changes, and the change-camera key is left to VISF,
      which uses V, too, in some of its key presets. For first person in a scene use
      VISF's own POV cameras. Your view comes back when the scene ends.
-   Without VISF nothing of this is active.
+   Without VISF nothing of this is active. Tested with VISF-VISE-Port 1.2.6 on
+   Tequila 0.8.1 only. This pack does not contain or start VISF.
 
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
@@ -349,6 +350,7 @@ COMPATIBILITY
   only.
 - NativeFirstPerson: do not use it together with the camera menu option. Both
   change the same menu; this pack leaves the menu alone if it finds other code.
+- VISF-VISE-Port: supported since 2.0.0 (see 15).
 - HotCoffee: V is its key for the next animation, so the change-camera key is
   ignored during its scenes.
 - Some antivirus programs may be wary of an unsigned DLL that sends a key press
@@ -360,13 +362,14 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
-1.9.4  New: works together with VISF (see 15). In Tequila's native version the
+2.0.0  New: support for VISF-VISE-Port (see 15). In Tequila's native version the
        view twitched as soon as VISF was running, and VISF's scene camera did not
        get the mouse. During VISF's scenes the change-camera key and the views are
-       now left to VISF, and your view comes back afterwards.
+       now left to VISF, and your view comes back afterwards. Nothing to set up.
+       Tested with VISF-VISE-Port 1.2.6 on Tequila 0.8.1 only.
        Updating from 1.9.2 or 1.9.3: close the game and replace
        mods\ViewMemory.dll and scripts\viewmemory.luau. From older versions:
-       replace all three files.
+       replace all three files. If you have 1.9.4, you already have these files.
 1.9.3  Fix, only for Tequila's native version: after the update to Tequila 0.8 the
        "First person" / "Third person" message came back and the first-person FOV
        from the VISE menu did nothing. Both work again; 0.7.2 is still supported.

@@ -1,0 +1,26 @@
+// File information of ViewMemory.dll (Properties > Details in Windows Explorer).
+1 VERSIONINFO
+FILEVERSION 1,13,0,0
+PRODUCTVERSION 2,1,0,0
+FILEOS 0x40004
+FILETYPE 0x2
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "FIftyFivesDev"
+      VALUE "FileDescription", "View Memory: remembers the first-person view (GTA VI mod, single player)"
+      VALUE "FileVersion", "1.13"
+      VALUE "InternalName", "ViewMemory"
+      VALUE "OriginalFilename", "ViewMemory.dll"
+      VALUE "ProductName", "First Person Enhanced for VODKA/LMB/Tequila"
+      VALUE "ProductVersion", "2.1.0"
+      VALUE "Comments", "Source code: https://github.com/FIftyFivesDev/FirstPersonEnhanced"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

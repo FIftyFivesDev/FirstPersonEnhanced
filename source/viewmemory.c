@@ -1,7 +1,7 @@
 // ViewMemory.dll — VODKA native mod (VODKA\mods\ViewMemory.dll)
 //
 // Remembers VODKA's first-person view (F7) separately for "on foot" and
-// "in vehicle" and restores it when you get in or out. A transient "throw"
+// each kind of vehicle (cars, bikes, boats, planes, helicopters) and restores it when you get in or out. A transient "throw"
 // context exits first person before the player clicks, then lets the game-side
 // script return to the remembered on-foot view after the throw. Runs inside the game
 // process: loaded by VODKA's mods loader, gone when the game closes.
@@ -25,7 +25,7 @@
 // a fixed F7. There the files go into its main folder, as with VODKA.
 // Files:   <VODKA>\mods\ViewMemory.ini (remembered views), <VODKA>\mods\ViewMemory.log
 //
-// Build: zig cc -target x86_64-windows-gnu -shared -O2 -s -o ViewMemory.dll viewmemory.c -luser32
+// Build: zig cc -target x86_64-windows-gnu -shared -O2 -s -o ViewMemory.dll viewmemory.c viewmemory.rc -luser32
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -35,7 +35,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.12"
+#define VERSION "1.13"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -564,25 +564,29 @@ static ULONGLONG json_u64(const char *doc, const char *key) {
 }
 
 // ---------------------------------------------------------------- state
-enum { CTX_NONE = 0, CTX_FOOT = 1, CTX_VEHICLE = 2, CTX_THROW = 3 };
-static const char *ctx_name(int c) {
-    return c == CTX_FOOT ? "foot" : c == CTX_VEHICLE ? "vehicle" : c == CTX_THROW ? "throw" : "none";
-}
+// "vehicle" = cars and everything else that is not one of the kinds below it.
+enum { CTX_NONE = 0, CTX_FOOT, CTX_VEHICLE, CTX_BIKE, CTX_BOAT, CTX_PLANE, CTX_HELI, CTX_THROW, CTX_COUNT };
+static const char *const CTX_NAMES[CTX_COUNT] = {"none", "foot", "vehicle", "bike", "boat", "plane", "heli", "throw"};
+static const char *ctx_name(int c) { return CTX_NAMES[c]; }
+static BOOL ctx_remembered(int c) { return c >= CTX_FOOT && c <= CTX_HELI; }
 
-static int mem_view[3] = {0, 1, 0}; // remembered first-person per persistent context only
+static int mem_view[CTX_COUNT] = {[CTX_FOOT] = 1}; // remembered first-person; "throw" stays 0 = third person
 
 static void load_memory(void) {
     char *doc = read_file(g_memfile);
     if (!doc) return;
     char v[16];
-    if (ini_value(doc, "foot", v, sizeof v)) mem_view[CTX_FOOT] = _stricmp(v, "on") == 0;
-    if (ini_value(doc, "vehicle", v, sizeof v)) mem_view[CTX_VEHICLE] = _stricmp(v, "on") == 0;
+    for (int c = CTX_FOOT; c <= CTX_HELI; c++) {
+        if (ini_value(doc, CTX_NAMES[c], v, sizeof v)) mem_view[c] = _stricmp(v, "on") == 0;
+        else if (c > CTX_VEHICLE) mem_view[c] = mem_view[CTX_VEHICLE]; // file from before 1.13
+    }
     free_buf(doc);
 }
 static void save_memory(void) {
-    char buf[160];
-    int n = snprintf(buf, sizeof buf, "# ViewMemory: remembered first-person view (on/off). Delete to reset.\r\nfoot = %s\r\nvehicle = %s\r\n",
-                     mem_view[CTX_FOOT] ? "on" : "off", mem_view[CTX_VEHICLE] ? "on" : "off");
+    char buf[256];
+    int n = snprintf(buf, sizeof buf, "# ViewMemory: remembered first-person view (on/off). Delete to reset.\r\n");
+    for (int c = CTX_FOOT; c <= CTX_HELI; c++)
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "%s = %s\r\n", CTX_NAMES[c], mem_view[c] ? "on" : "off");
     wchar_t tmp[MAXP]; _snwprintf(tmp, MAXP, L"%ls.tmp", g_memfile); tmp[MAXP - 1] = 0;
     HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -601,10 +605,9 @@ static int read_state(ULONGLONG *sight, ULONGLONG *toggle) { // -1 = unreadable 
     const char *e = q ? strchr(q + 1, '"') : NULL;              // closing quote
     if (q && e) {
         size_t n = (size_t)(e - q - 1);
-        if (n == 5 && strncmp(q + 1, "throw", 5) == 0) c = CTX_THROW;
-        else if (n == 7 && strncmp(q + 1, "vehicle", 7) == 0) c = CTX_VEHICLE;
-        else if (n == 4 && strncmp(q + 1, "foot", 4) == 0) c = CTX_FOOT;
-        else c = CTX_NONE;
+        c = CTX_NONE;
+        for (int i = CTX_FOOT; i < CTX_COUNT; i++)
+            if (strlen(CTX_NAMES[i]) == n && strncmp(q + 1, CTX_NAMES[i], n) == 0) c = i;
     }
     if (c >= 0) { *sight = json_u64(doc, "sight"); *toggle = json_u64(doc, "view_toggle"); }
     free_buf(doc);
@@ -1322,7 +1325,9 @@ static DWORD WINAPI worker(LPVOID unused) {
     logf("first-person key %s", fp_key_name(&key));
     logf("automatic-sights key %s (%s)", usable(&rs) ? rs.name : "not usable, sights are not restored", g_lmb ? "lmb.toml look_behind" : "bindings.ini RS");
     if (g_test) logf("test: V %s, B %s, M %s", g_used['V' >> 3] >> ('V' & 7) & 1 ? "used" : "free", g_used['B' >> 3] >> ('B' & 7) & 1 ? "used" : "free", g_used['M' >> 3] >> ('M' & 7) & 1 ? "used" : "free");
-    logf("memory foot=%s vehicle=%s", mem_view[CTX_FOOT] ? "on" : "off", mem_view[CTX_VEHICLE] ? "on" : "off");
+#define ONOFF(c) (mem_view[c] ? "on" : "off")
+    logf("memory foot=%s vehicle=%s bike=%s boat=%s plane=%s heli=%s", ONOFF(CTX_FOOT), ONOFF(CTX_VEHICLE),
+         ONOFF(CTX_BIKE), ONOFF(CTX_BOAT), ONOFF(CTX_PLANE), ONOFF(CTX_HELI));
 
     FILETIME created, x1, x2, x3;
     GetProcessTimes(GetCurrentProcess(), &created, &x1, &x2, &x3);
@@ -1413,7 +1418,7 @@ static DWORD WINAPI worker(LPVOID unused) {
                         logf("late key press landed: not remembered, restoring");
                         late_until = 0;
                         need_apply = (ctx != CTX_NONE);
-                    } else if (ctx == CTX_FOOT || ctx == CTX_VEHICLE) {
+                    } else if (ctx_remembered(ctx)) {
                         if (mem_view[ctx] != fp) {
                             mem_view[ctx] = fp; save_memory();
                             logf("remembered %s = %s", ctx_name(ctx), fp ? "on" : "off");
@@ -1437,7 +1442,7 @@ static DWORD WINAPI worker(LPVOID unused) {
         // 3) our key press did not register: retry once, then give up for this switch.
         // If the context changed meanwhile and the view already fits it, drop the
         // retry: pressing again would only cause an extra cut and a switch back.
-        if (inject_expect >= 0 && ctx != CTX_NONE && fp == (ctx == CTX_THROW ? 0 : mem_view[ctx])) {
+        if (inject_expect >= 0 && ctx != CTX_NONE && fp == mem_view[ctx]) {
             logf("pending switch no longer needed (%s view already %s)", ctx_name(ctx), fp ? "on" : "off");
             inject_expect = -1; need_apply = FALSE; late_until = now + CONFIRM_MS;
         }
@@ -1450,7 +1455,7 @@ static DWORD WINAPI worker(LPVOID unused) {
         // 4) restore the remembered view for a persistent context. Throw is a
         // transient third-person context and must never overwrite foot memory.
         if (need_apply && inject_expect < 0 && ctx != CTX_NONE && fp >= 0) {
-            int wanted = ctx == CTX_THROW ? 0 : mem_view[ctx];
+            int wanted = mem_view[ctx];
             if (fp == wanted || !usable(&key)) need_apply = FALSE;
             else if (game_focused()) {
                 logf("switching %s to first-person %s", ctx_name(ctx), wanted ? "on" : "off");

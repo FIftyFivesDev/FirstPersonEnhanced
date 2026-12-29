@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.0.0
+First Person Enhanced for VODKA/LMB/Tequila 2.1.0
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -9,11 +9,16 @@ this text says about VODKA's first person goes for LMB and Tequila, too, unless 
 says otherwise.
 VODKA's "First-person view" must be ON (see INSTALL).
 
-1. View Memory (separate first person for on foot and in vehicles)
+1. View Memory (separate first person for on foot and each type of vehicle)
    VODKA remembers only one first-person state. This pack remembers it separately
    for on foot and in vehicles and restores it whenever you get in or out.
    Press F7 (or your camera key): what you choose on foot stays for on foot, what
-   you choose in a vehicle stays for vehicles. Your choice is kept between sessions.
+   you choose in a vehicle stays for that type of vehicle. Your choice is kept
+   between sessions.
+   Types (new in 2.1): cars, bikes (with bicycles and quad bikes), boats (with jet
+   skis), planes, helicopters. Example: choose third person once in a plane, and
+   planes stay in third person while cars stay in first person. Anything else
+   counts as a car. After the update every type starts with your old vehicle view.
    Defaults until you change them: on foot = first person, vehicle = third person.
    VODKA's own first-person camera is used, so the F10 first-person FOV slider
    keeps working.
@@ -159,7 +164,9 @@ VODKA's "First-person view" must be ON (see INSTALL).
    - First-person FOV: Tequila's own setting, or your own from 70 to 120 in steps
      of 5 (wider / narrower). Click the FOV line to go back to Tequila's setting.
    If a Tequila update moves these values, the pack goes back to F7 by itself and
-   the entries are not shown.
+   the entries are not shown. That is the case in Tequila 0.8.2, which has its own
+   switch for the message: turn off "Camera switch notice" (F10). It also hides the
+   message when this pack changes the view. For the FOV use Tequila's own setting.
 
 15. Works together with VISF-VISE-Port, short VISF (new in 2.0, nothing to set up)
    - Mouse: when VISF runs in Tequila's native version, both wanted the mouse for
@@ -190,14 +197,15 @@ Changes apply at once and are kept between sessions.
 REQUIREMENTS
 - VODKA, Larp More Better or Tequila, with VISE. Tested on VODKA 0.9.2 with VISE
   0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 with VISE 0.9.10, GTA VI build
-  1.0.2.1. The native version is also tested on Tequila 0.8.1.
+  1.0.2.1. The native version is also tested on Tequila 0.8.1 and
+  0.8.2.
   New versions are now mainly tested on Tequila. The other launchers are still
   supported, but get less testing, so please report problems there.
 - For the settings: VISE's menu (vise-menu, part of VISE). Without it all
   settings keep their defaults.
 - VODKA "First-person view" ON (see INSTALL, step 2)
 - VODKA "First-person key" not set to Off (F7 is the default;
-  LMB and Tequila always use F7)
+  LMB and Tequila always use F7; in Tequila 0.8.2 leave it on F7, too)
 - VODKA "Native mods" enabled (it is by default)
 - Single player only
 
@@ -311,6 +319,8 @@ HOW IT WORKS (for the curious)
 - Full source code is in the "source" folder. Build: source\build.sh (Zig 0.17.1).
 
 KNOWN LIMITATIONS
+- A view for each type of vehicle: played with cars and bikes so far. Boats, planes
+  and helicopters work the same way, but are only tested in a simulation yet.
 - Holding a knife in first person, the arm looks bent a second or two after
   you draw it. That is the game's normal knife stance seen through VODKA's
   head camera (the same pose shows in third person); this pack can't change it.
@@ -356,12 +366,28 @@ COMPATIBILITY
 - Some antivirus programs may be wary of an unsigned DLL that sends a key press
   and changes game code in memory (the two experimental options).
   The full source code is included so you can check or build it yourself.
+- Microsoft Defender reports the ViewMemory.dll of 2.0.0 as "Wacatac.B!ml" since
+  29 December 2026. Names ending in "!ml" are guesses by machine learning. The
+  DLL is built from the included source and makes no network connections. Since 2.1.0
+  it carries its name, version and source address (Properties > Details). If your
+  antivirus reports it, please tell me the exact name and the mod version.
 
 THANKS
 NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-person
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.1.0  New: the view is remembered separately for cars, bikes, boats, planes and
+       helicopters (see 1). Nothing to set up; your old vehicle view is the start.
+       Changed: ViewMemory.dll now contains its name, version and source address.
+       Microsoft Defender started to report the DLL of 2.0.0 by mistake (see
+       COMPATIBILITY).
+       Tequila 0.8.2 has its own switch for the "First person" / "Third person"
+       message: "Camera switch notice" in F10. The pack's own switch and FOV
+       setting are not shown there (see 14).
+       Updating from 1.9.2 or newer: close the game and replace
+       mods\ViewMemory.dll and scripts\viewmemory.luau. From older versions:
+       replace all three files.
 2.0.0  New: support for VISF-VISE-Port (see 15). In Tequila's native version the
        view twitched as soon as VISF was running, and VISF's scene camera did not
        get the mouse. During VISF's scenes the change-camera key and the views are

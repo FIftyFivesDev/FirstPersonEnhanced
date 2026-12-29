@@ -13,14 +13,15 @@
 --   * works around two VODKA F7 bugs (see "F7 fixes").
 --
 -- Output: vise.storage key "state" -> scripts/.data/viewmemory.json
---   ctx   = "none" | "foot" | "vehicle" | "throw" (forced third person, never remembered)
+--   ctx   = "none" | "foot" | "vehicle" | "bike" | "boat" | "plane" | "heli"
+--           | "throw" (forced third person, never remembered)
 --   sight = number; a new value asks the DLL for one press of the sights key
 --   view_toggle = number; the same for VODKA's first-person key
 -- Written only on a change, never per tick. The DLL also reads two menu switches
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.53"
+local VERSION = "1.54"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -105,6 +106,15 @@ local view_of: { [string]: boolean } = {
     scene = false, -- VISF scene, the same (see tq.scene_tick)
     ride = true,   -- passenger without a fight: for this ride only, never stored
 }
+-- One view per kind of vehicle. In this script the context stays "vehicle" for all of them:
+-- tq.kind says which kind it is, view_of.vehicle is the view of that kind, and the DLL gets
+-- the kind's name. Cars and everything not listed go by "vehicle". See tq.kind_tick.
+tq.kind = "vehicle"
+tq.kind_at, tq.kind_tries = 0.0, 0
+tq.views = { vehicle = view_of.vehicle }
+for _, kind in { "bike", "boat", "plane", "heli" } do
+    tq.views[kind] = stored("view_" .. kind, view_of.vehicle)
+end
 
 -- Change-camera key, chosen in the VISE menu. 0 = off.
 local camera_key_default = 0x56 -- V, like in GTA V; VODKA's default layout has the map there, then it is refused
@@ -437,14 +447,66 @@ local toggle_token = 0
 
 -- "none": the DLL presses the first-person key when asked, but remembers no view.
 local function write_state(ctx: string)
-    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" then "throw" elseif ctx == "ride" then "none" else ctx, sight = sight_token, view_toggle = toggle_token })
+    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
 end
 
 local function publish(ctx: string)
     published = ctx
     since_publish = 0
     write_state(ctx)
-    log("context " .. ctx)
+    log("context " .. (if ctx == "vehicle" then tq.kind else ctx))
+end
+
+-- What the player sits in or is getting into. Asked once per vehicle, not all the time.
+tq.KINDS = {
+    { "plane", "VEHICLE::IS_THIS_MODEL_A_PLANE" }, { "heli", "VEHICLE::IS_THIS_MODEL_A_HELI" },
+    { "boat", "VEHICLE::IS_THIS_MODEL_A_BOAT" }, { "boat", "VEHICLE::_IS_THIS_MODEL_A_JETSKI" },
+    { "bike", "VEHICLE::IS_THIS_MODEL_A_BIKE" }, { "bike", "VEHICLE::IS_THIS_MODEL_A_BICYCLE" },
+    { "bike", "VEHICLE::IS_THIS_MODEL_A_QUADBIKE" },
+}
+function tq.kind_tick(ped: string, seated: boolean)
+    if not seated and not native_true("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", ped) then
+        tq.veh, tq.kind_tries = nil, 0
+        return
+    end
+    local now = vise.time.clock()
+    if tq.veh ~= nil and now < tq.kind_at then
+        return
+    end
+    tq.kind_at = now + 0.5
+    local okv, veh = pcall(vise.native.call, "PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
+    if not okv or type(veh) ~= "string" or not vise.native.handle_valid(veh) or veh == tq.veh then
+        return
+    end
+    local okm, model = pcall(vise.native.call, "ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+    local kind, failed = "vehicle", 0
+    if okm and model ~= nil then
+        for _, k in tq.KINDS do
+            local ok, yes = pcall(vise.native.call, k[2], "u64->b", model)
+            if not ok then
+                failed += 1
+            elseif yes == true then
+                kind = k[1]
+                break
+            end
+        end
+    else
+        tq.kind_tries += 1
+        if tq.kind_tries < 20 then
+            return -- not known yet: ask again
+        end
+        model = "unknown"
+    end
+    tq.veh, tq.kind_tries = veh, 0
+    log(string.format("vehicle type: %s (model %s%s%s)", if kind == "vehicle" then "car or other" else kind, tostring(model),
+        if seated then "" else ", getting in", if failed > 0 then ", " .. failed .. " checks failed" else ""))
+    if kind ~= tq.kind then
+        tq.kind = kind
+        view_of.vehicle = tq.views[kind]
+        if published == "vehicle" then
+            published = "other vehicle" -- so that context_tick changes to this kind's view
+        end
+    end
 end
 
 local function request_sights(ctx: string)
@@ -1263,7 +1325,14 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
         if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
             and fade_target == 0 and camera_is_ours(ped) then
             view_of[ctx] = fp
-            vise.storage.set("view_" .. ctx, fp)
+            if ctx == "vehicle" then
+                tq.views[tq.kind] = fp
+                for kind, view in tq.views do -- all of them, as the DLL does
+                    vise.storage.set("view_" .. kind, view)
+                end
+            else
+                vise.storage.set("view_" .. ctx, fp)
+            end
         end
         return
     end
@@ -1898,6 +1967,7 @@ local function main_tick(dt: number)
     end
     fov_learn(dt, ped, seated == true, fp)
     local aiming = native_true("PLAYER::IS_PLAYER_FREE_AIMING", "i32->b", 0)
+    tq.kind_tick(ped, seated == true)
     ride.tick(dt, ped, seated == true, aiming, fp)
     eye_tick(dt, ped, seated == true, fp)
     phone_tick(dt, ped, fp)

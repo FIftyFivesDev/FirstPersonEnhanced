@@ -179,6 +179,12 @@ VODKA's "First-person view" must be ON (see INSTALL).
    Without VISF nothing of this is active. Tested with VISF-VISE-Port 1.2.6 on
    Tequila 0.8.1 only. This pack does not contain or start VISF.
 
+16. Kissing in third person (new in 2.1)
+   When Jason and Lucia kiss, first person ended up inside the other one's head. Now
+   the view goes to third person while they walk up to each other, and back to first
+   person after the kiss. In third person nothing changes. Tested as Jason so far.
+   Switch it off in the VISE menu: Third person when kissing.
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -187,6 +193,7 @@ SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Third person while getting into vehicles           default OFF  (see 12)
 - Third person in cover                              default ON   (see 9)
 - Third person when someone calls you (weapon out)   default ON   (see 8)
+- Third person when kissing                          default ON   (see 16)
 - Fast body turn in first person                     default ON   (see 2)
 - First person as a passenger                        default OFF  (see 13)
 Only in Tequila's native version:
@@ -379,6 +386,8 @@ camera menu entry. No code from NativeFirstPerson is used.
 CHANGES
 2.1.0  New: the view is remembered separately for cars, bikes, boats, planes and
        helicopters (see 1). Nothing to set up; your old vehicle view is the start.
+       New: when Jason and Lucia kiss, the view goes to third person and back
+       afterwards (see 16). VISE menu, default ON.
        Changed: ViewMemory.dll now contains its name, version and source address.
        Microsoft Defender started to report the DLL of 2.0.0 by mistake (see
        COMPATIBILITY).

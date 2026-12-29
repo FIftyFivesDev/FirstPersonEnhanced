@@ -21,7 +21,7 @@
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.54"
+local VERSION = "1.55"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -92,7 +92,8 @@ local body_turn = stored("body_turn", true) -- for firstperson_turn.luau, see bo
 -- First person as a passenger while there is no fight, see "riding along".
 local ride: any = { option = stored("passenger_first", false), now = false, boarding = false }
 -- Tequila's native version: views without F7 (and its message), an FOV of our own; see tq.tick.
-local tq: any = { option = stored("tequila_direct", false), fov = 0, own_fov = 0, state = 0, scene = false }
+local tq: any = { option = stored("tequila_direct", false), fov = 0, own_fov = 0, state = 0, scene = false, kiss = false }
+tq.kiss_option = stored("third_kiss", true)
 local last_aim_sights = stored("last_aim_sights", true) -- true = sights, false = shoulder
 
 -- The view the DLL keeps per context (same defaults as the DLL), learned while
@@ -104,6 +105,7 @@ local view_of: { [string]: boolean } = {
     call = false,  -- incoming call with a weapon out, the same (see phone_tick)
     cover = false, -- in cover, the same (see cover_tick)
     scene = false, -- VISF scene, the same (see tq.scene_tick)
+    kiss = false,  -- kissing, the same (see tq.kiss_tick)
     ride = true,   -- passenger without a fight: for this ride only, never stored
 }
 -- One view per kind of vehicle. In this script the context stays "vehicle" for all of them:
@@ -222,6 +224,9 @@ if okmenu and type(MenuBridge) == "table" then
     switch("third_call", "Third person when someone calls you (weapon out)",
         "On: such a call plays in third person. Off: you stay in first person, but the phone can cover the view. Default: On.",
         third_call, function(v: boolean) third_call = v end)
+    switch("third_kiss", "Third person when kissing",
+        "On: when Jason and Lucia kiss, the camera goes to third person and comes back afterwards. Off: you stay in first person, but the view ends up inside the other one's head. Default: On.",
+        tq.kiss_option, function(v: boolean) tq.kiss_option = v end)
     switch("body_turn", "Fast body turn in first person",
         "On: your body turns as fast as you move the mouse (First Person Turn). Off: the game's own slow turning. Default: On.",
         body_turn, function(v: boolean) body_turn = v end)
@@ -447,7 +452,7 @@ local toggle_token = 0
 
 -- "none": the DLL presses the first-person key when asked, but remembers no view.
 local function write_state(ctx: string)
-    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
+    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" or ctx == "kiss" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
 end
 
 local function publish(ctx: string)
@@ -549,7 +554,7 @@ local function f7_pressed(ped: string)
     local was_fp = in_first_person()
     -- Behind our own camera the game's still has to be switched (1), or it lands in the sea.
     -- The same below VISF's camera, also when its scene starts out of one of the game's own.
-    local ours = eye_cam ~= nil or tq.scene or camera_is_ours(ped)
+    local ours = eye_cam ~= nil or tq.scene or tq.kiss or camera_is_ours(ped)
     local by_helper = vise.time.clock() < helper_f7_until
     helper_f7_until = 0
     player_f7 = player_f7 or not by_helper
@@ -633,7 +638,7 @@ function tq.tick(ped: string): boolean
         return false
     elseif new then
         f7_pressed(ped)
-    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or camera_is_ours(ped)) then
+    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or tq.kiss or camera_is_ours(ped)) then
         leave_first_person() -- the DLL has not seen it yet
     end
     return new
@@ -1300,6 +1305,75 @@ do
     end
 end
 
+-- Jason and Lucia kissing. After the button both walk up to each other for up to 3 s (tasks 233
+-- and 238, off for 0.1 s at times), then the game plays it as an anim scene of both (live: 8 and
+-- 14 s). Their heads are together 1-4 s into it, 0.45 m apart, and first person looks out of the
+-- other one's head. The other one can be in a scene of their own all the time and doors are
+-- scenes, too: so a scene counts only face to face and close, or closer than people sit or stand,
+-- and walking up only while the player looks at the other one.
+tq.kiss_off = 0.0
+function tq.kiss_tick(dt: number, ped: string, seated: boolean, fp: boolean)
+    local WALK_NEAR, NEAR, CLOSE, FACING = 1.9, 1.3, 0.55, math.rad(110)
+    local able = tq.kiss_option and not seated and (fp or tq.kiss) and not (scene_until > 0 and vise.time.clock() < scene_until)
+    local playing = able and native_true("ANIMSCENE::IS_ENTITY_PLAYING_ANIM_SCENE", "h,i32,h->b", ped, 31, NULL_SCENE)
+    local walking = able and not playing and (native_true("TASK::GET_IS_TASK_ACTIVE", "h,i32->b", ped, 233)
+        or native_true("TASK::GET_IS_TASK_ACTIVE", "h,i32->b", ped, 238))
+    if tq.kiss then
+        tq.kiss_scene = tq.kiss_scene or playing
+        tq.kiss_off = if playing or walking then 0 else tq.kiss_off + dt
+        if tq.kiss_off >= (if tq.kiss_scene then 0.2 else 0.6) then
+            log(if tq.kiss_scene then "kiss over -> back" else "no kiss after all -> back")
+            tq.kiss, tq.kiss_with = false, nil
+        end
+        return
+    elseif not playing and not walking then
+        tq.kiss_with = nil
+        return
+    elseif not native_true("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b") or native_true("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b") then
+        return
+    end
+    if tq.kiss_with == nil then -- once per try: the other one, or false
+        tq.kiss_with = false
+        for _, who in { 0x072B3FF4, 0xD058819F } do -- Jason, Lucia
+            local okc, char: any = pcall(vise.native.call, "PERSCHAR::_QUERY_PERSCHAR_INDEX_FROM_HASH", "u32->h", who)
+            if okc and type(char) == "string" and vise.native.handle_valid(char) then
+                local okp, found: any = pcall(vise.native.call, "PERSCHAR::_GET_PERSCHAR_PED_INDEX", "h->h", char)
+                if okp and type(found) == "string" and found ~= ped and vise.native.handle_valid(found) then
+                    tq.kiss_with = found
+                end
+            end
+        end
+    end
+    local other = tq.kiss_with
+    if not other or not vise.native.handle_valid(other) then
+        return
+    end
+    local ok1, x: any, y: any, z: any = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok2, u: any, v: any, w: any = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", other, true)
+    if not ok1 or not ok2 or type(x) ~= "number" or type(u) ~= "number" then
+        return
+    end
+    local apart = math.sqrt((x - u) ^ 2 + (y - v) ^ 2 + (z - w) ^ 2)
+    if apart > (if playing then NEAR else WALK_NEAR) then
+        return
+    end
+    local ok3, mine: any = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", ped)
+    local ok4, theirs: any = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", other)
+    local known = ok3 and ok4 and type(mine) == "number" and type(theirs) == "number"
+    local turned = if known then math.abs((mine - theirs + math.pi) % (2 * math.pi) - math.pi) else 0
+    local yes
+    if playing then
+        yes = (turned >= FACING or apart <= CLOSE)
+            and native_true("ANIMSCENE::IS_ENTITY_PLAYING_ANIM_SCENE", "h,i32,h->b", other, 31, NULL_SCENE)
+    else -- looking at the other one, within 50 degrees
+        yes = known and (u - x) * -math.sin(mine) + (v - y) * math.cos(mine) >= 0.64 * apart
+    end
+    if yes then
+        tq.kiss, tq.kiss_scene, tq.kiss_off = true, playing, 0
+        log(string.format("kiss in first person (%s) -> third person (%.2f m apart, turned %.0f deg)", if playing then "scene" else "walking up", apart, math.deg(turned)))
+    end
+end
+
 -- Getting in counts as "vehicle" from the start of the animation: "in vehicle"
 -- turns true only once seated, and VODKA's head camera twists through the 3-4 s
 -- before that. With first person in vehicles too, the animation is played in
@@ -1310,6 +1384,8 @@ local function player_context(ped: string, seated: boolean): string
         return if eye_phase == "out" then "board" elseif ride.now then "ride" else "vehicle"
     elseif third_vehicle and native_true("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", ped) then
         return if view_of.vehicle then "board" else "vehicle"
+    elseif tq.kiss then
+        return "kiss"
     elseif in_call then
         return "call"
     elseif in_cover then
@@ -1322,7 +1398,7 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     if ctx == published then
         cancel_switch()
         since_publish += dt
-        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
+        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "kiss" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
             and fade_target == 0 and camera_is_ours(ped) then
             view_of[ctx] = fp
             if ctx == "vehicle" then
@@ -1971,6 +2047,7 @@ local function main_tick(dt: number)
     ride.tick(dt, ped, seated == true, aiming, fp)
     eye_tick(dt, ped, seated == true, fp)
     phone_tick(dt, ped, fp)
+    tq.kiss_tick(dt, ped, seated == true, fp)
     cover_tick(dt, ped, seated == true, aiming, fp)
     local ctx = player_context(ped, seated == true)
     sights_tick(dt, ped, ctx, aiming, fp)

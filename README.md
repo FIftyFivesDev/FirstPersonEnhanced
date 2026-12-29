@@ -13,6 +13,7 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 - Your body turns as fast as your mouse in first person
 - Throwing works in first person, and your aiming mode is remembered
 - One key to change the camera, smooth fades, no underwater splash
+- Third person for the kiss between Jason and Lucia, and back afterwards
 - Works together with VISF-VISE-Port: both get the mouse, scenes keep their own camera
 - Tequila native before 0.8.2: view changes without the on-screen message, and your own first-person FOV (0.8.2 has its own settings for both)
 

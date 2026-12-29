@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.1.0
+First Person Enhanced for VODKA/LMB/Tequila 2.1.1
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -185,6 +185,13 @@ VODKA's "First-person view" must be ON (see INSTALL).
    person after the kiss. In third person nothing changes. Tested as Jason so far.
    Switch it off in the VISE menu: Third person when kissing.
 
+17. Switching between Jason and Lucia (new in 2.1.1)
+   In first person, switching to the other character could hang when they were far
+   away: the game gave up after about 16 seconds and you were still the same
+   character. Now the view goes to third person for the switch and back to your own
+   view afterwards. There is no menu switch, because the game does not finish the
+   switch in first person. Tested on Tequila only, from Jason to Lucia.
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -326,6 +333,8 @@ HOW IT WORKS (for the curious)
 - Full source code is in the "source" folder. Build: source\build.sh (Zig 0.17.1).
 
 KNOWN LIMITATIONS
+- Switching between Jason and Lucia: played on Tequila native 0.8.3-rc2 only. VODKA,
+  Vodka Continued and LMB have the same fix, but it has not been played there yet.
 - A view for each type of vehicle: played with cars and bikes so far. Boats, planes
   and helicopters work the same way, but are only tested in a simulation yet.
 - Holding a knife in first person, the arm looks bent a second or two after
@@ -384,6 +393,11 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.1.1  Fixed: in first person, switching between Jason and Lucia could hang when they
+       were far apart, and you stayed the same character. The view now goes to third
+       person for the switch and back afterwards (see 17).
+       Updating from 2.1.0: replace only scripts\viewmemory.luau. From older
+       versions see 2.1.0.
 2.1.0  New: the view is remembered separately for cars, bikes, boats, planes and
        helicopters (see 1). Nothing to set up; your old vehicle view is the start.
        New: when Jason and Lucia kiss, the view goes to third person and back

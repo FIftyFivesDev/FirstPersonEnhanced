@@ -8,6 +8,7 @@
 --   * switches to third person while a throwable item is aimed in first person,
 --   * switches to third person for an incoming call answered with a weapon out,
 --   * switches to third person while in cover,
+--   * switches to third person while the game changes between Jason and Lucia,
 --   * brings back sights / shoulder aim on the next aim (VISE menu switch),
 --   * changes the camera with a key of the player's choice (default V, VISE menu),
 --   * works around two VODKA F7 bugs (see "F7 fixes").
@@ -21,7 +22,7 @@
 -- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
 -- "camera_menu_slot" adds first person to the game's own camera menu.
 
-local VERSION = "1.55"
+local VERSION = "1.56"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -105,6 +106,7 @@ local view_of: { [string]: boolean } = {
     call = false,  -- incoming call with a weapon out, the same (see phone_tick)
     cover = false, -- in cover, the same (see cover_tick)
     scene = false, -- VISF scene, the same (see tq.scene_tick)
+    switch = false, -- Jason <-> Lucia, the same (see tq.switch_tick)
     kiss = false,  -- kissing, the same (see tq.kiss_tick)
     ride = true,   -- passenger without a fight: for this ride only, never stored
 }
@@ -452,7 +454,7 @@ local toggle_token = 0
 
 -- "none": the DLL presses the first-person key when asked, but remembers no view.
 local function write_state(ctx: string)
-    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" or ctx == "kiss" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
+    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" or ctx == "kiss" or ctx == "switch" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
 end
 
 local function publish(ctx: string)
@@ -554,7 +556,7 @@ local function f7_pressed(ped: string)
     local was_fp = in_first_person()
     -- Behind our own camera the game's still has to be switched (1), or it lands in the sea.
     -- The same below VISF's camera, also when its scene starts out of one of the game's own.
-    local ours = eye_cam ~= nil or tq.scene or tq.kiss or camera_is_ours(ped)
+    local ours = eye_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)
     local by_helper = vise.time.clock() < helper_f7_until
     helper_f7_until = 0
     player_f7 = player_f7 or not by_helper
@@ -569,7 +571,7 @@ local function f7_pressed(ped: string)
     end
     -- VODKA reads the player's key itself and switches at once: go straight to
     -- black. The DLL's presses are already covered (or plain cuts, for throws).
-    if fades_show() and ours and not tq.scene and not by_helper and not throwing then
+    if fades_show() and ours and not tq.scene and not tq.switching and not by_helper and not throwing then
         fade_a = 1
         fade_quick = false
         fade_until(not was_fp)
@@ -619,6 +621,19 @@ function tq.scene_tick()
     end
 end
 
+-- Changing between Jason and Lucia far apart: in first person the game never gets past the
+-- first step (GET_PLAYER_SWITCH_STATE stays 0), gives up after 16 s and nobody is changed.
+-- In third person that step takes 1 s. So: third person for as long as the change runs.
+function tq.switch_tick()
+    local running = native_true("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b")
+    if tq.switching ~= running then
+        if running or tq.switching then
+            log(if running then "character switch: third person" else "character switch over")
+        end
+        tq.switching = running
+    end
+end
+
 function tq.tick(ped: string): boolean
     if not tq.option and tq.state ~= 2 then
         return false
@@ -638,7 +653,7 @@ function tq.tick(ped: string): boolean
         return false
     elseif new then
         f7_pressed(ped)
-    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or tq.kiss or camera_is_ours(ped)) then
+    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)) then
         leave_first_person() -- the DLL has not seen it yet
     end
     return new
@@ -1398,7 +1413,7 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     if ctx == published then
         cancel_switch()
         since_publish += dt
-        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "kiss" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
+        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "kiss" and ctx ~= "switch" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
             and fade_target == 0 and camera_is_ours(ped) then
             view_of[ctx] = fp
             if ctx == "vehicle" then
@@ -1424,10 +1439,10 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     -- Taking cover cannot wait for it: straight to black, like the player's own F7.
     -- Behind our own entry camera nobody sees the switch: no wait, no fade.
     -- Nor can a fight that starts while riding along.
-    local at_once = ctx == "cover" or ctx == "scene" or eye_phase ~= nil or (published == "ride" and ctx == "vehicle")
+    local at_once = ctx == "cover" or ctx == "scene" or ctx == "switch" or eye_phase ~= nil or (published == "ride" and ctx == "vehicle")
     -- Nor is there anything to hide in a cutscene, which has a camera of its own. There the
     -- player gets in and out of vehicles as well, and the screen went black for it.
-    local fade = eye_phase == nil and fades_show() and published ~= nil and view_of[ctx] ~= fp
+    local fade = eye_phase == nil and ctx ~= "switch" and fades_show() and published ~= nil and view_of[ctx] ~= fp
         and (eye_cam ~= nil or native_true("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")) -- eye_cam: our own
         and not native_true("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b")
     local from_cover = published == "cover" and ctx == "foot" -- COVER_BACK_S was the stability wait
@@ -1988,7 +2003,7 @@ local body_turn_told_at = -math.huge
 
 local function body_turn_tick()
     local c = vise.time.clock()
-    local body_turn = body_turn and not tq.scene
+    local body_turn = body_turn and not tq.scene and not tq.switching
     if body_turn ~= body_turn_told or c - body_turn_told_at >= 1 then
         body_turn_told = body_turn
         body_turn_told_at = c
@@ -2002,6 +2017,7 @@ local started = false
 local function main_tick(dt: number)
     tick_clock = vise.time.clock()
     tq.scene_tick()
+    tq.switch_tick()
     body_turn_tick()
     if not started then
         started = true
@@ -2026,7 +2042,7 @@ local function main_tick(dt: number)
     end
     fade_tick(dt, ped)
     f7_tick(dt, ped)
-    if not tq.scene then
+    if not tq.scene and not tq.switching then
         camera_key_tick(ped)
     end
 
@@ -2039,6 +2055,11 @@ local function main_tick(dt: number)
         throwing = false
         eye_stop(false, "VISF scene")
         context_tick(dt, ped, "scene", fp)
+        return
+    elseif tq.switching then
+        throwing = false
+        eye_stop(false, "character switch")
+        context_tick(dt, ped, "switch", fp)
         return
     end
     fov_learn(dt, ped, seated == true, fp)

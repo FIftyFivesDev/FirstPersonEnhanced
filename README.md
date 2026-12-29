@@ -2,7 +2,7 @@
 
 Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB / LARP) and Tequila in GTA VI. Needs VISE. Single player only.
 
-**Version 2.1.0.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
+**Version 2.1.1.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
 
 **Mainly tested on Tequila.** The other launchers are still supported, but new versions get less testing there. Please report problems.
 
@@ -14,6 +14,7 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 - Throwing works in first person, and your aiming mode is remembered
 - One key to change the camera, smooth fades, no underwater splash
 - Third person for the kiss between Jason and Lucia, and back afterwards
+- Switching between Jason and Lucia no longer hangs in first person when they are far apart
 - Works together with VISF-VISE-Port: both get the mouse, scenes keep their own camera
 - Tequila native before 0.8.2: view changes without the on-screen message, and your own first-person FOV (0.8.2 has its own settings for both)
 

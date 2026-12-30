@@ -18,11 +18,12 @@
 --           | "throw" (forced third person, never remembered)
 --   sight = number; a new value asks the DLL for one press of the sights key
 --   view_toggle = number; the same for VODKA's first-person key
--- Written only on a change, never per tick. The DLL also reads two menu switches
--- (nil = never touched = off): "no_cut_blink" removes the game's camera-cut blink,
--- "camera_menu_slot" adds first person to the game's own camera menu.
+-- Written only on a change, never per tick. The DLL also reads three menu switches:
+-- "no_cut_blink" removes the game's camera-cut blink, "camera_menu_slot" adds first
+-- person to the game's own camera menu (nil = never touched = off for both), and
+-- "steady_air_view" keeps the view still in planes and helicopters (nil = on).
 
-local VERSION = "1.56"
+local VERSION = "1.60"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -209,6 +210,12 @@ if okmenu and type(MenuBridge) == "table" then
         stored("camera_menu_slot", false), function(value: boolean)
             vise.storage.set("camera_menu_slot", value) -- ViewMemory.dll applies it within a second
             log("first person in the camera menu: " .. (if value then "ON" else "OFF"))
+        end)
+    page:add_toggle("steady_air_view", "Steady first person in planes and helicopters",
+        "On: the first-person camera no longer jumps up and down in the cockpit when you climb or dive. Off: the game's own movement. Only for game build 1.0.2.1. Default: On.",
+        stored("steady_air_view", true), function(value: boolean)
+            vise.storage.set("steady_air_view", value) -- ViewMemory.dll applies it within a second
+            log("steady view in aircraft: " .. (if value then "ON" else "OFF"))
         end)
     local function switch(id: string, label: string, help: string, value: boolean, set: (boolean) -> ())
         page:add_toggle(id, label, help, value, function(v: boolean)

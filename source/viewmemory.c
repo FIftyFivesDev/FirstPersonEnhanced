@@ -15,9 +15,10 @@
 //          while the game window has focus. The keys bound to RS are published on a
 //          small memory page inside the game process for viewmemory.luau.
 //          It presses the same key when the player uses the change-camera key.
-// Also:    two experimental VISE menu switches, off by default: removes the game's
-//          camera-cut blink, and adds first person to the game's camera menu. Both
-//          redirect calls in the game code in memory, nothing on disk.
+// Also:    three VISE menu switches: keeps the first-person camera still in planes and
+//          helicopters (on by default), removes the game's camera-cut blink and adds first
+//          person to the game's camera menu (both experimental, off by default). All
+//          redirect calls of the game in memory, nothing on disk.
 // Larp More Better (LMB, larp.exe) has the same F7 first person, but keeps the setting
 // and the keys in <LMB>\lmb.toml. There this DLL sits in <LMB>\mods and the scripts in
 // <LMB>\bin\scripts. Both can be installed: each copy only looks at its own program.
@@ -35,7 +36,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.13"
+#define VERSION "1.15"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -869,8 +870,95 @@ static BOOL set_slot(BYTE *img, BYTE *page, BOOL on) {
     return send_call(img + REG_CALL, img + REG_FN) && patch4(img + ALLOW_IMM, NOT_ALLOWED) && send_call(img + FIRED_CALL, img + FIRED_FN);
 }
 
-// ---------------------------------------------------------------- both options
-// A menu switch, saved by viewmemory.luau. Never saved yet = off.
+// ---------------------------------------------------------------- steady view in aircraft (on by default)
+// In planes and helicopters the game shakes its cockpit camera all the time, some centimetres up,
+// down and sideways (its natives say it does not). The camera itself sits still in the aircraft:
+// the shake only goes into a second copy of its position and direction, the one that is drawn.
+// A camera of our own would be steady, too, but then the game draws the pilot's head and changes
+// the sound (tried). So the game's own camera stays, and the drawn copy gets the values without
+// the shake, just before the game finishes it. Zoom, looking around and the sound stay as they are.
+#define CAM_VTABLE 0x65B5F10   // the vehicle camera's functions
+#define CAM_FINISH 0xABDFD0    // number 26: finishes the drawn copy
+#define CAM_SLOT   (CAM_VTABLE + 26 * 8)
+#define CAM_FRAME  0x20        // right, forward, up, position (x, y, z and the 32 m cell)
+#define CAM_DRAWN  0xD0        // the copy with the shake
+#define AIR_MAX    0.5f        // further apart than this it is no shake
+typedef ULONG_PTR (*CamFinish)(BYTE *cam, void *a, void *b, void *c);
+static CamFinish g_cam_finish;
+static volatile LONG g_ctx;                  // the script's context, for the game's camera thread
+static DWORD *volatile g_view;               // the game's view mode, 2 = first person
+static volatile LONG g_air_frames, g_air_mm; // for the log: frames held still, largest shake taken out
+
+// How far the drawn copy is off, in metres; -1 = not numbers.
+static float shaken_by(const BYTE *cam) {
+    float p[3], q[3]; short cp[2], cq[2];
+    memcpy(p, cam + CAM_FRAME + 0x30, 12); memcpy(cp, cam + CAM_FRAME + 0x3C, 4);
+    memcpy(q, cam + CAM_DRAWN + 0x30, 12); memcpy(cq, cam + CAM_DRAWN + 0x3C, 4);
+    float x = q[0] - p[0] + 32.0f * (cq[0] - cp[0]), y = q[1] - p[1] + 32.0f * (cq[1] - cp[1]), z = q[2] - p[2];
+    float d = x * x + y * y + z * z;
+    if (!(d < 1e12f)) return -1;
+    return __builtin_sqrtf(d);
+}
+
+static void steady(BYTE *cam) {
+    LONG ctx = g_ctx;
+    DWORD *view = g_view;
+    if (!view || *view != 2 || (ctx != CTX_PLANE && ctx != CTX_HELI)) return;
+    float d = shaken_by(cam);
+    if (d < 0 || d > AIR_MAX) return;
+    memcpy(cam + CAM_DRAWN, cam + CAM_FRAME, 0x40);
+    if ((LONG)(d * 1000) > g_air_mm) g_air_mm = (LONG)(d * 1000);
+    g_air_frames++;
+}
+
+static ULONG_PTR cam_finish(BYTE *cam, void *a, void *b, void *c) {
+    steady(cam);
+    return g_cam_finish(cam, a, b, c);
+}
+
+// 0 = the game's own, 1 = through ours, -1 = not the expected code
+static int air_state(BYTE *img) {
+    DWORD h = 0x811C9DC5u;
+    BYTE *fn;
+    if (!hash_code(img, CAM_FINISH, CAM_FINISH + 0x3D, &h) || h != 0x20e9c807u) return -1;
+    if (!peek(img + CAM_SLOT, &fn, 8)) return -1;
+    return fn == img + CAM_FINISH ? 0 : fn == (BYTE *)cam_finish ? 1 : -1;
+}
+
+static BOOL set_air(BYTE *img, BOOL on) {
+    LONGLONG *slot = (LONGLONG *)(img + CAM_SLOT);
+    LONGLONG ours = (LONGLONG)(ULONG_PTR)cam_finish, theirs = (LONGLONG)(ULONG_PTR)(img + CAM_FINISH);
+    g_cam_finish = (CamFinish)(void *)(img + CAM_FINISH); // before anything can call us
+    DWORD old, tmp;
+    if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return FALSE;
+    BOOL ok = InterlockedCompareExchange64(slot, on ? ours : theirs, on ? theirs : ours) == (on ? theirs : ours);
+    VirtualProtect(slot, 8, old, &tmp);
+    return ok;
+}
+#ifdef AIR_DIAG // test build only: who calls the camera's steps, and is the shake in there yet?
+typedef struct { ULONG_PTR (*fn)(BYTE *, void *, void *, void *); void *caller; float before, after; LONG n; } Step;
+static Step g_step[40];
+#define STEP(i) static ULONG_PTR step_##i(BYTE *cam, void *a, void *b, void *c) { \
+    Step *s = &g_step[i]; s->caller = __builtin_return_address(0); float d = shaken_by(cam); if (d > s->before) s->before = d; \
+    ULONG_PTR r = s->fn(cam, a, b, c); d = shaken_by(cam); if (d > s->after) s->after = d; s->n++; return r; }
+STEP(24) STEP(25) STEP(30) STEP(31)
+static void diag(BYTE *img) {
+    static const int k[] = {24, 25, 30, 31};
+    void *f[] = {(void *)step_24, (void *)step_25, (void *)step_30, (void *)step_31};
+    static BOOL in;
+    for (int i = 0; i < 4; i++) {
+        BYTE **slot = (BYTE **)(img + CAM_VTABLE + k[i] * 8); DWORD old;
+        if (!in) { memcpy(&g_step[k[i]].fn, slot, 8); VirtualProtect(slot, 8, PAGE_READWRITE, &old); InterlockedExchange64((LONGLONG *)slot, (LONGLONG)(ULONG_PTR)f[i]); VirtualProtect(slot, 8, old, &old); }
+        Step *s = &g_step[k[i]];
+        if (in && s->n) logf("diag step %d: %ld calls from +0x%llX, shake before %.0f after %.0f mm", k[i], s->n, (unsigned long long)((BYTE *)s->caller - img), s->before * 1000, s->after * 1000);
+        s->n = 0; s->before = s->after = 0;
+    }
+    in = TRUE;
+}
+#endif
+
+// ---------------------------------------------------------------- the options
+// A menu switch, saved by viewmemory.luau. Never saved yet = *on stays.
 // FALSE = the file is there but unreadable now, retry.
 static void option_in(const char *doc, const char *name, BOOL *on) {
     char key[48]; snprintf(key, sizeof key, "\"%s\"", name);
@@ -890,6 +978,7 @@ static BOOL read_option(const char *name, BOOL *on) {
     return TRUE;
 }
 
+static BYTE *view_mode(void);
 static DWORD WINAPI code_worker(LPVOID unused) {
     (void)unused;
     BYTE *img = NULL;
@@ -897,21 +986,25 @@ static DWORD WINAPI code_worker(LPVOID unused) {
     g_img = img;
     if (!img) { logf("camera-cut blink / camera menu: game build 1.0.2.1 not found, nothing changed"); return 0; }
     for (int t = g_test ? 590 : 0; t < 600 && (blink_state(img, NULL) < 0 || slot_state(img, NULL) < 0); t++) Sleep(100); // code still loading
-    BOOL blink_ok = blink_state(img, NULL) >= 0, slot_ok = slot_state(img, NULL) >= 0;
+    BOOL blink_ok = blink_state(img, NULL) >= 0, slot_ok = slot_state(img, NULL) >= 0, air_ok = air_state(img) >= 0;
     if (!blink_ok) logf("camera-cut blink: unexpected code (changed by another mod?), left alone");
     if (!slot_ok) logf("camera menu: unexpected code (another first-person mod?), left alone");
-    if (!blink_ok && !slot_ok) return 0;
+    if (!air_ok) logf("steady view in aircraft: unexpected code (changed by another mod?), left alone");
+    if (!blink_ok && !slot_ok && !air_ok) return 0;
 
-    BOOL skip = FALSE, slot = FALSE, loaded = FALSE;
+    BOOL skip = FALSE, slot = FALSE, air = TRUE, loaded = FALSE; // the defaults, as in viewmemory.luau
     BYTE *filter = NULL, *page = NULL;
     ULONGLONG st_m = 0;
     LONG seen = 0;
+    int air_writes = 0;
+    LONG air_seen = 0;
     int writes = 0, slot_writes = 0; // since the last menu change; stops a tug-of-war with another mod
     for (;; Sleep(250)) {
         ULONGLONG m = mtime(g_state);
         if (!loaded || m != st_m) {
-            BOOL before = skip, slot_before = slot;
-            if (read_option("no_cut_blink", &skip) && read_option("camera_menu_slot", &slot)) { st_m = m; loaded = TRUE; }
+            BOOL before = skip, slot_before = slot, air_before = air;
+            if (read_option("no_cut_blink", &skip) && read_option("camera_menu_slot", &slot) && read_option("steady_air_view", &air)) { st_m = m; loaded = TRUE; }
+            if (air != air_before) air_writes = 0;
             if (skip != before) writes = 0;
             if (slot != slot_before) slot_writes = 0;
         }
@@ -937,6 +1030,23 @@ static DWORD WINAPI code_worker(LPVOID unused) {
             } else {
                 logf("camera menu: could not change the code (error %lu)", GetLastError());
             }
+        }
+        if (air_ok && loaded && air_writes < 20 && air_state(img) == !air) {
+            air_writes++;
+            if (set_air(img, air)) logf("steady view in aircraft: %s", air ? "on" : "off");
+            else logf("steady view in aircraft: could not change it (error %lu)", GetLastError());
+        }
+#ifdef AIR_DIAG
+        { static int turn; if (air_ok && loaded && ++turn % 16 == 0) diag(img); }
+#endif
+        if (air) {
+            g_view = (DWORD *)view_mode();
+            LONG n = g_air_frames;
+            if (n == air_seen && n) { // out of the aircraft or of first person
+                logf("steady view in aircraft: %ld frames, up to %ld mm of shake taken out", n, g_air_mm);
+                g_air_frames = g_air_mm = 0; n = 0;
+            }
+            air_seen = n;
         }
         if (filter) { // tells a blink we missed from a flash that is something else
             volatile FilterData *d = (volatile FilterData *)(filter + 0x1000);
@@ -1389,6 +1499,7 @@ static DWORD WINAPI worker(LPVOID unused) {
                     if (toggle != 0 && toggle != last_toggle) { last_toggle = toggle; change = "change-camera key"; }
                     if (c != ctx) {
                         ctx = c;
+                        g_ctx = c;
                         logf("context %s", ctx_name(ctx));
                         need_apply = (ctx != CTX_NONE);
                     }

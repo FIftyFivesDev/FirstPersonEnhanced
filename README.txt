@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.1.1
+First Person Enhanced for VODKA/LMB/Tequila 2.2.0
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -192,6 +192,17 @@ VODKA's "First-person view" must be ON (see INSTALL).
    view afterwards. There is no menu switch, because the game does not finish the
    switch in first person. Tested on Tequila only, from Jason to Lucia.
 
+18. Steady first person in planes and helicopters (new in 2.2)
+   In first person the view jumped up and down in the cockpit, most of all when you
+   climb or dive. The game shakes its cockpit camera all the time. This takes the
+   shake out: from about 7 or 8 cm up and down to 1 or 2 mm. It is still the game's
+   own camera, so sound, zoom and looking around stay as they are.
+   It removes every camera shake in first person in planes and helicopters, probably
+   also the one from explosions. Third person, cars, bikes and boats are not changed.
+   Tested on Tequila with a plane and a helicopter. It only works on game build
+   1.0.2.1; on any other build it does nothing.
+   Switch it off in the VISE menu: Steady first person in planes and helicopters.
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -201,6 +212,7 @@ SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Third person in cover                              default ON   (see 9)
 - Third person when someone calls you (weapon out)   default ON   (see 8)
 - Third person when kissing                          default ON   (see 16)
+- Steady first person in planes and helicopters      default ON   (see 18)
 - Fast body turn in first person                     default ON   (see 2)
 - First person as a passenger                        default OFF  (see 13)
 Only in Tequila's native version:
@@ -294,6 +306,12 @@ HOW IT WORKS (for the curious)
   available, and choosing it presses the first-person key instead of the game's
   own switch. Again only if the code there is exactly what it expects;
   switching it off puts the original code back. No game file is changed.
+- "Steady first person in planes and helicopters": the game keeps the still camera
+  position and a second, shaken copy that it draws. While the option is on,
+  ViewMemory.dll replaces one function address in the game's memory with its own
+  function, which copies the still position over the shaken one, only in first person
+  in planes and helicopters. Again only if the code there is exactly what it expects;
+  switching it off puts the original address back. No game file is changed.
 - VODKA's settings.ini is found automatically: the data folder the launcher
   gives the game (LARP_DATA_DIR), a portable install's launcher-config.json or
   data folder beside vodka.exe, %LOCALAPPDATA%\larp\data, or
@@ -335,8 +353,9 @@ HOW IT WORKS (for the curious)
 KNOWN LIMITATIONS
 - Switching between Jason and Lucia: played on Tequila native 0.8.3-rc2 only. VODKA,
   Vodka Continued and LMB have the same fix, but it has not been played there yet.
-- A view for each type of vehicle: played with cars and bikes so far. Boats, planes
-  and helicopters work the same way, but are only tested in a simulation yet.
+- A view for each type of vehicle: played with cars, bikes, planes and helicopters so
+  far. Boats work the same way, but are only tested in a simulation yet.
+- The steady view in planes and helicopters has only been played on Tequila yet.
 - Holding a knife in first person, the arm looks bent a second or two after
   you draw it. That is the game's normal knife stance seen through VODKA's
   head camera (the same pose shows in third person); this pack can't change it.
@@ -380,7 +399,8 @@ COMPATIBILITY
 - HotCoffee: V is its key for the next animation, so the change-camera key is
   ignored during its scenes.
 - Some antivirus programs may be wary of an unsigned DLL that sends a key press
-  and changes game code in memory (the two experimental options).
+  and changes the game in memory (the steady view in aircraft and the two
+  experimental options).
   The full source code is included so you can check or build it yourself.
 - Microsoft Defender reports the ViewMemory.dll of 2.0.0 as "Wacatac.B!ml" since
   29 December 2026. Names ending in "!ml" are guesses by machine learning. The
@@ -393,6 +413,11 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.2.0  New: steady first person in planes and helicopters. The view no longer jumps up
+       and down in the cockpit when you climb or dive (see 18). VISE menu, default ON.
+       Updating from 1.9.2 or newer: close the game and replace
+       mods\ViewMemory.dll and scripts\viewmemory.luau. From older versions:
+       replace all three files. ViewMemory.log shows "ViewMemory 1.15 loaded".
 2.1.1  Fixed: in first person, switching between Jason and Lucia could hang when they
        were far apart, and you stayed the same character. The view now goes to third
        person for the switch and back afterwards (see 17).

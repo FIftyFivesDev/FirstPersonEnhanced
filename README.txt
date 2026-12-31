@@ -166,7 +166,7 @@ VODKA's "First-person view" must be ON (see INSTALL).
    - First-person FOV: Tequila's own setting, or your own from 70 to 120 in steps
      of 5 (wider / narrower). Click the FOV line to go back to Tequila's setting.
    If a Tequila update moves these values, the pack goes back to F7 by itself and
-   the entries are not shown. That is the case in Tequila 0.8.2, which has its own
+   the entries are not shown. That is the case since Tequila 0.8.2, which has its own
    switch for the message: turn off "Camera switch notice" (F10). It also hides the
    message when this pack changes the view. For the FOV use Tequila's own setting.
 
@@ -236,15 +236,15 @@ Changes apply at once and are kept between sessions.
 REQUIREMENTS
 - VODKA, Larp More Better or Tequila, with VISE. Tested on VODKA 0.9.2 with VISE
   0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 with VISE 0.9.10, GTA VI build
-  1.0.2.1. The native version is also tested on Tequila 0.8.1 and
-  0.8.2.
+  1.0.2.1. This version was played on Tequila 1.1.0 (native) on foot, in cars and
+  while throwing; the gun in the left hand was tested on Tequila 1.0.1-rc2.
   New versions are now mainly tested on Tequila. The other launchers are still
   supported, but get less testing, so please report problems there.
 - For the settings: VISE's menu (vise-menu, part of VISE). Without it all
   settings keep their defaults.
 - VODKA "First-person view" ON (see INSTALL, step 2)
 - VODKA "First-person key" not set to Off (F7 is the default;
-  LMB and Tequila always use F7; in Tequila 0.8.2 leave it on F7, too)
+  LMB and Tequila always use F7; since Tequila 0.8.2 it can be turned off: leave it on F7)
 - VODKA "Native mods" enabled (it is by default)
 - Single player only
 

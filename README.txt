@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.2.0
+First Person Enhanced for VODKA/LMB/Tequila 2.2.1
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -83,7 +83,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    the view changes. The screen stays black until the camera has really
    arrived, so you don't see it jump. Throws are plain, quick cuts.
    Your own F7 switches at once (VODKA reads the key itself), so it goes
-   straight to black and fades back.
+   straight to black and fades back. In a vehicle that takes only about a quarter
+   of a second, so that you can see the road.
 
 7. Remove camera-cut blink (VISE menu, EXPERIMENTAL, default OFF)
    The game plays a short "blink" on some camera cuts, for example when you
@@ -413,6 +414,11 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.2.1  Fixed: when you changed the view while driving fast, the screen stayed black for
+       1.5 seconds or longer, long enough to crash. Now you see the road again after
+       about a quarter of a second, at any speed.
+       Updating from 2.2.0: replace only scripts\viewmemory.luau. The DLL is the
+       same as in 2.2.0. From older versions see 2.2.0.
 2.2.0  New: steady first person in planes and helicopters. The view no longer jumps up
        and down in the cockpit when you climb or dive (see 18). VISE menu, default ON.
        Updating from 1.9.2 or newer: close the game and replace

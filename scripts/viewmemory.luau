@@ -23,7 +23,7 @@
 -- person to the game's own camera menu (nil = never touched = off for both), and
 -- "steady_air_view" keeps the view still in planes and helicopters (nil = on).
 
-local VERSION = "1.60"
+local VERSION = "1.61"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -295,6 +295,7 @@ local QUICK_IN_S = 0.10     -- cover, where every moment counts: shorter, no hol
 local QUICK_OUT_S = 0.15
 local OVERLAY_LOST_S = 0.5  -- not drawn for this long: there is no overlay
 local FADE_TIMEOUT_S = 1.2  -- never keep the screen dark longer than this
+tq.DRIVE_DARK_S = 0.5       -- the player's own change in a vehicle: he has to see the road
 local TICK_LOST_S = 0.5     -- no game tick for this long: nobody would clear the fade
 
 local fade_a = 0.0                  -- drawn alpha
@@ -326,6 +327,8 @@ local function fade_until(want_fp: boolean)
     fade_age = 0
     fade_wait_fp = want_fp
     fade_hold = -1
+    tq.fade_max = FADE_TIMEOUT_S
+    tq.ped_was = nil
 end
 
 local function covered(): boolean
@@ -334,16 +337,25 @@ end
 
 -- The first-person flag flips ~3 ticks before the camera moves into the head, so
 -- fading back on the flag alone would show the cut. Check the camera itself.
+-- Its position is one tick old (measured in a plane), the player's is not: at speed he is
+-- metres ahead of his own eyes. So compare with where he was a tick ago as well; without
+-- that the screen stayed black until the timeout on every change in a fast car.
 local function camera_arrived(ped: string, want_fp: boolean): boolean
     local okc, cx, cy, cz = pcall(vise.native.call, "CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
     local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if not okc or not okp or type(cx) ~= "number" or type(px) ~= "number" then
         return true -- cannot tell: rely on the flag
     end
-    local dx = (cx :: number) - (px :: number)
-    local dy = (cy :: number) - (py :: number)
-    local dz = (cz :: number) - (pz :: number)
-    local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+    local function away(x: number, y: number, z: number): number
+        local dx, dy, dz = (cx :: number) - x, (cy :: number) - y, (cz :: number) - z
+        return math.sqrt(dx * dx + dy * dy + dz * dz)
+    end
+    local d = away(px :: number, py :: number, pz :: number)
+    local was = tq.ped_was
+    if was ~= nil then
+        d = math.min(d, away(was[1], was[2], was[3]))
+    end
+    tq.ped_was = { px, py, pz }
     return if want_fp then d < 1.0 else d > 1.2
 end
 
@@ -353,7 +365,8 @@ local function fade_tick(dt: number, ped: string?)
         return
     end
     fade_age += dt
-    if fade_age >= FADE_TIMEOUT_S or native_true("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b") then
+    local waited = fade_wait_fp ~= nil and tq.fade_max == tq.DRIVE_DARK_S
+    if fade_age >= (if fade_wait_fp ~= nil then tq.fade_max else FADE_TIMEOUT_S) or native_true("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b") then
         fade_clear() -- too long, or a cutscene has started meanwhile
     elseif fade_wait_fp == nil or ped == nil then
         return
@@ -362,8 +375,11 @@ local function fade_tick(dt: number, ped: string?)
         if fade_quick or fade_hold >= FADE_HOLD_S then
             fade_clear()
         end
-    elseif in_first_person() == fade_wait_fp and camera_arrived(ped, fade_wait_fp :: boolean) then
+    elseif camera_arrived(ped, fade_wait_fp :: boolean) and in_first_person() == fade_wait_fp then -- in this order: it notes his position every tick
         fade_hold = 0
+    end
+    if waited and fade_target == 0 then
+        log(string.format("view change in a vehicle: black for %.2f s%s", fade_age, if fade_age >= tq.DRIVE_DARK_S then " (camera not seen arriving)" else ""))
     end
 end
 
@@ -580,8 +596,11 @@ local function f7_pressed(ped: string)
     -- black. The DLL's presses are already covered (or plain cuts, for throws).
     if fades_show() and ours and not tq.scene and not tq.switching and not by_helper and not throwing then
         fade_a = 1
-        fade_quick = false
         fade_until(not was_fp)
+        fade_quick = native_true("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false)
+        if fade_quick then
+            tq.fade_max = tq.DRIVE_DARK_S
+        end
     end
 end
 

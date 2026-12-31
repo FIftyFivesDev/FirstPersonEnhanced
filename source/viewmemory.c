@@ -15,10 +15,10 @@
 //          while the game window has focus. The keys bound to RS are published on a
 //          small memory page inside the game process for viewmemory.luau.
 //          It presses the same key when the player uses the change-camera key.
-// Also:    three VISE menu switches: keeps the first-person camera still in planes and
-//          helicopters (on by default), removes the game's camera-cut blink and adds first
-//          person to the game's camera menu (both experimental, off by default). All
-//          redirect calls of the game in memory, nothing on disk.
+// Also:    four VISE menu switches: keeps the first-person camera still in planes and
+//          helicopters (on by default), removes the game's camera-cut blink, adds first
+//          person to the game's camera menu and shows the gun in the left hand in first person
+//          (experimental, off by default). All redirect calls of the game in memory, nothing on disk.
 // Larp More Better (LMB, larp.exe) has the same F7 first person, but keeps the setting
 // and the keys in <LMB>\lmb.toml. There this DLL sits in <LMB>\mods and the scripts in
 // <LMB>\bin\scripts. Both can be installed: each copy only looks at its own program.
@@ -36,7 +36,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.15"
+#define VERSION "1.16"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -957,6 +957,78 @@ static void diag(BYTE *img) {
 }
 #endif
 
+// ---------------------------------------------------------------- the gun in the left hand (experimental)
+// In first person the game does not draw the weapons in the player's carry places 7 to 10, so that a
+// long gun on the back is not in the picture. A gun held in the left hand still belongs to such a
+// place and vanishes with them. While the option is on, the game's "is it in one of those places?"
+// (asked once per gun and frame, only for the first-person character) goes through ours: a gun that
+// hangs on a bone of the left hand is drawn, everything else gets the game's own answer.
+// One aligned store, only with exactly the expected code (1.0.2.1).
+#define GUN_CALL   0x35ABD4Au  // call gun hidden(gun); rdi = its entity, r15 = the character
+#define GUN_FN     0x35ACBB0u
+#define BONE_FN    0x000746E0u // find bone(skeleton, name hash, &index)
+#define ATTACH_FN  0x50ED6C0u  // attachment(entity number)
+#define SKEL_FN    0x4E258A0u  // skeleton(entity)
+#define LEFT_HAND  0xA49BBD43u // SKEL_L_Hand
+static const BYTE g_gun_stub[] = {
+    0x48,0x89,0xFA,                 // mov rdx, rdi
+    0x4D,0x89,0xF8,                 // mov r8, r15
+    0xFF,0x25,0xF4,0x0F,0x00,0x00,  // jmp [page+0x1000]
+};
+static ULONG_PTR (*g_gun_hidden)(BYTE *gun);
+static BYTE *(*g_find_bone)(BYTE *skeleton, DWORD name, int *index); // al = found
+static BYTE *(*g_attachment)(DWORD number);
+static BYTE *(*g_skeleton)(BYTE *entity);
+static volatile LONG g_left_guns; // for the log: how often a gun was shown
+
+static BOOL in_left_hand(BYTE *entity, BYTE *ped) {
+    if (!entity || !ped) return FALSE;
+    BYTE *at = g_attachment(*(DWORD *)(entity + 0x9C));
+    if (!at || *(BYTE **)(at + 0x10) != ped) return FALSE;
+    int bone = *(short *)(at + 0x148), left = -1;
+    BYTE *skeleton = g_skeleton(ped);
+    if (bone < 0 || !skeleton || *(int *)(skeleton + 0x14) < 1) return FALSE;
+    if (!((ULONG_PTR)g_find_bone(skeleton, LEFT_HAND, &left) & 0xFF) || left <= 0) return FALSE;
+    BYTE *data = *(BYTE **)(skeleton + 0x18);
+    const short *parent = data ? *(const short **)(data + 0x40) : NULL;
+    int bones = data ? *(WORD *)(data + 0x6C) : 0;
+    for (int i = 0; parent && bone >= left && bone < bones && i < 64; i++) { // a child's number is always higher
+        if (bone == left) return TRUE;
+        bone = parent[bone];
+    }
+    return FALSE;
+}
+
+static ULONG_PTR gun_hidden(BYTE *gun, BYTE *entity, BYTE *ped) {
+    ULONG_PTR hidden = g_gun_hidden(gun);
+    if (!(hidden & 0xFF) || !in_left_hand(entity, ped)) return hidden;
+    InterlockedIncrement(&g_left_guns);
+    return 0;
+}
+
+static BYTE *make_gun(BYTE *img) {
+    BYTE *page = near_page(img);
+    if (!page) return NULL;
+    void *ours = (void *)gun_hidden;
+    g_gun_hidden = (ULONG_PTR (*)(BYTE *))(void *)(img + GUN_FN);
+    g_find_bone = (BYTE *(*)(BYTE *, DWORD, int *))(void *)(img + BONE_FN);
+    g_attachment = (BYTE *(*)(DWORD))(void *)(img + ATTACH_FN);
+    g_skeleton = (BYTE *(*)(BYTE *))(void *)(img + SKEL_FN);
+    memcpy(page, g_gun_stub, sizeof g_gun_stub);
+    memcpy(page + 0x1000, &ours, 8);
+    return seal_page(page) ? page : NULL;
+}
+
+// 0 = hidden as shipped, 1 = through ours, -1 = not the expected code
+static int gun_state(BYTE *img, const BYTE *page) {
+    DWORD v = 0x811C9DC5u, f = v;
+    if (!hash_code(img, 0x35ABCF4, GUN_CALL + 1, &v) || !hash_code(img, GUN_CALL + 5, 0x35ABD65, &v) || v != 0xE950D82Bu) return -1;
+    if (!hash_code(img, GUN_FN, 0x35ACC46, &f) || !hash_code(img, BONE_FN, 0x7477E, &f) ||
+        !hash_code(img, ATTACH_FN, 0x50ED725, &f) || !hash_code(img, SKEL_FN, 0x4E258E1, &f) || f != 0xD08B1374u) return -1;
+    const BYTE *to = call_goes(img + GUN_CALL);
+    return to == img + GUN_FN ? 0 : page && to == page ? 1 : -1;
+}
+
 // ---------------------------------------------------------------- the options
 // A menu switch, saved by viewmemory.luau. Never saved yet = *on stays.
 // FALSE = the file is there but unreadable now, retry.
@@ -986,14 +1058,17 @@ static DWORD WINAPI code_worker(LPVOID unused) {
     g_img = img;
     if (!img) { logf("camera-cut blink / camera menu: game build 1.0.2.1 not found, nothing changed"); return 0; }
     for (int t = g_test ? 590 : 0; t < 600 && (blink_state(img, NULL) < 0 || slot_state(img, NULL) < 0); t++) Sleep(100); // code still loading
-    BOOL blink_ok = blink_state(img, NULL) >= 0, slot_ok = slot_state(img, NULL) >= 0, air_ok = air_state(img) >= 0;
+    BOOL blink_ok = blink_state(img, NULL) >= 0, slot_ok = slot_state(img, NULL) >= 0, air_ok = air_state(img) >= 0, gun_ok = gun_state(img, NULL) >= 0;
     if (!blink_ok) logf("camera-cut blink: unexpected code (changed by another mod?), left alone");
     if (!slot_ok) logf("camera menu: unexpected code (another first-person mod?), left alone");
     if (!air_ok) logf("steady view in aircraft: unexpected code (changed by another mod?), left alone");
-    if (!blink_ok && !slot_ok && !air_ok) return 0;
+    if (!gun_ok) logf("gun in the left hand: unexpected code (changed by another mod?), left alone");
+    if (!blink_ok && !slot_ok && !air_ok && !gun_ok) return 0;
 
-    BOOL skip = FALSE, slot = FALSE, air = TRUE, loaded = FALSE; // the defaults, as in viewmemory.luau
-    BYTE *filter = NULL, *page = NULL;
+    BOOL skip = FALSE, slot = FALSE, air = TRUE, gun = FALSE, loaded = FALSE; // the defaults, as in viewmemory.luau
+    BYTE *filter = NULL, *page = NULL, *gun_page = NULL;
+    int gun_writes = 0;
+    LONG gun_seen = 0;
     ULONGLONG st_m = 0;
     LONG seen = 0;
     int air_writes = 0;
@@ -1002,9 +1077,10 @@ static DWORD WINAPI code_worker(LPVOID unused) {
     for (;; Sleep(250)) {
         ULONGLONG m = mtime(g_state);
         if (!loaded || m != st_m) {
-            BOOL before = skip, slot_before = slot, air_before = air;
-            if (read_option("no_cut_blink", &skip) && read_option("camera_menu_slot", &slot) && read_option("steady_air_view", &air)) { st_m = m; loaded = TRUE; }
+            BOOL before = skip, slot_before = slot, air_before = air, gun_before = gun;
+            if (read_option("no_cut_blink", &skip) && read_option("camera_menu_slot", &slot) && read_option("steady_air_view", &air) && read_option("left_hand_gun", &gun)) { st_m = m; loaded = TRUE; }
             if (air != air_before) air_writes = 0;
+            if (gun != gun_before) gun_writes = 0;
             if (skip != before) writes = 0;
             if (slot != slot_before) slot_writes = 0;
         }
@@ -1035,6 +1111,24 @@ static DWORD WINAPI code_worker(LPVOID unused) {
             air_writes++;
             if (set_air(img, air)) logf("steady view in aircraft: %s", air ? "on" : "off");
             else logf("steady view in aircraft: could not change it (error %lu)", GetLastError());
+        }
+        if (gun_ok && loaded && gun_writes < 20 && gun_state(img, gun_page) == !gun) {
+            gun_writes++;
+            if (gun && !gun_page && !(gun_page = make_gun(img))) {
+                logf("gun in the left hand: no memory near the game code, not changed");
+                gun_writes = 20;
+            } else if (send_call(img + GUN_CALL, gun ? gun_page : img + GUN_FN)) {
+                logf("gun in the left hand: %s in first person", gun ? "shown" : "hidden again, as the game does it,");
+            } else {
+                logf("gun in the left hand: could not change the code (error %lu)", GetLastError());
+            }
+        }
+        if (g_left_guns != gun_seen) { // one line each time a gun appears
+            static ULONGLONG last;
+            ULONGLONG now = GetTickCount64();
+            if (now - last > 3000) logf("gun in the left hand: the game wanted to hide it, drawn");
+            last = now;
+            gun_seen = g_left_guns;
         }
 #ifdef AIR_DIAG
         { static int turn; if (air_ok && loaded && ++turn % 16 == 0) diag(img); }

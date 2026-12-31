@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.2.1
+First Person Enhanced for VODKA/LMB/Tequila 2.3.0
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -35,7 +35,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    falling, parachuting or in melee. It only joins a turn the game itself has
    started. It also waits during melee swings, and for 2.5 seconds after the
    interact key (E, Right arrow or D-pad right), so the character can line up
-   with an item you pick up. While your body is thrown around (crash, fall, jump,
+   with an item you pick up. Since 2.3 it also waits while the game takes something
+   for you, for example out of a car trunk. While your body is thrown around (crash, fall, jump,
    dive, getting up, in water) it keeps off, too, and for 1 second after that.
    Switch it off in the VISE menu: Fast body turn in first person.
 
@@ -204,6 +205,16 @@ VODKA's "First-person view" must be ON (see INSTALL).
    1.0.2.1; on any other build it does nothing.
    Switch it off in the VISE menu: Steady first person in planes and helicopters.
 
+19. Gun in your left hand (new in 2.3, VISE menu, EXPERIMENTAL, default OFF)
+   In first person the game does not draw a second gun that you hold in your left
+   hand: the hand looks empty, while third person shows the gun. This option draws
+   it. A long gun on your back is meant to stay hidden, as before.
+   It is only for guns, not for other things you carry in the left hand.
+   Experimental means: it changes game code in memory and has had little testing, so
+   far on Tequila only. If you see a gun where it should not be, switch it off.
+   It only works on game build 1.0.2.1; on any other build it does nothing.
+   Switch it on in the VISE menu: Show the gun in your left hand (EXPERIMENTAL).
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -214,6 +225,7 @@ SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Third person when someone calls you (weapon out)   default ON   (see 8)
 - Third person when kissing                          default ON   (see 16)
 - Steady first person in planes and helicopters      default ON   (see 18)
+- Show the gun in your left hand (EXPERIMENTAL)      default OFF  (see 19)
 - Fast body turn in first person                     default ON   (see 2)
 - First person as a passenger                        default OFF  (see 13)
 Only in Tequila's native version:
@@ -313,6 +325,11 @@ HOW IT WORKS (for the curious)
   function, which copies the still position over the shaken one, only in first person
   in planes and helicopters. Again only if the code there is exactly what it expects;
   switching it off puts the original address back. No game file is changed.
+- "Show the gun in your left hand": while it is on, ViewMemory.dll redirects one call in
+  the game's memory (the check whether a gun is hidden in first person) through its own
+  function. A gun attached to the left hand is drawn, for every other gun the game's own
+  answer counts. Again only if the code there is exactly what it expects; switching it
+  off puts the original call back. No game file is changed.
 - VODKA's settings.ini is found automatically: the data folder the launcher
   gives the game (LARP_DATA_DIR), a portable install's launcher-config.json or
   data folder beside vodka.exe, %LOCALAPPDATA%\larp\data, or
@@ -356,7 +373,8 @@ KNOWN LIMITATIONS
   Vodka Continued and LMB have the same fix, but it has not been played there yet.
 - A view for each type of vehicle: played with cars, bikes, planes and helicopters so
   far. Boats work the same way, but are only tested in a simulation yet.
-- The steady view in planes and helicopters has only been played on Tequila yet.
+- The steady view in planes and helicopters, the gun in the left hand and the fix for
+  car trunks have only been played on Tequila yet.
 - Holding a knife in first person, the arm looks bent a second or two after
   you draw it. That is the game's normal knife stance seen through VODKA's
   head camera (the same pose shows in third person); this pack can't change it.
@@ -400,7 +418,7 @@ COMPATIBILITY
 - HotCoffee: V is its key for the next animation, so the change-camera key is
   ignored during its scenes.
 - Some antivirus programs may be wary of an unsigned DLL that sends a key press
-  and changes the game in memory (the steady view in aircraft and the two
+  and changes the game in memory (the steady view in aircraft and the three
   experimental options).
   The full source code is included so you can check or build it yourself.
 - Microsoft Defender reports the ViewMemory.dll of 2.0.0 as "Wacatac.B!ml" since
@@ -414,6 +432,12 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.3.0  New (experimental): see the gun in your left hand in first person. Before, the
+       hand looked empty. Off by default; switch it on in the VISE menu (see 19).
+       Fixed: when you took something out of a car trunk in first person, you could be
+       stuck for several seconds. The fast body turn got in the way of the game.
+       Updating from any older version: close the game and replace all three files.
+       ViewMemory.log shows "ViewMemory 1.16 loaded".
 2.2.1  Fixed: when you changed the view while driving fast, the screen stayed black for
        1.5 seconds or longer, long enough to crash. Now you see the road again after
        about a quarter of a second, at any speed.

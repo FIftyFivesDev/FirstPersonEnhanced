@@ -1,5 +1,5 @@
 --!strict
--- FirstPersonTurn 1.9: in first person on foot, your body turns as fast as your camera.
+-- FirstPersonTurn 1.10: in first person on foot, your body turns as fast as your camera.
 --
 -- The game turns the character slowly (about 250-350 deg/s outside, slower at home),
 -- and the first-person view can only turn so far from the body, so fast mouse turns
@@ -16,7 +16,8 @@
 --   If the game turns the body back right after us (held items such as photos),
 --   it pauses until the game is seen turning the body freely again.
 --   It only joins a turn the game itself has started (never moves a held body).
---   After the interact key (picking up cash...) and during melee attacks it waits.
+--   After the interact key (picking up cash...), while the game takes something for you
+--   (car trunk...) and during melee attacks it waits.
 --   While the body is thrown around (crash, fall, jump, dive, water, getting up, in a
 --   vehicle) it keeps off, and for STEADY_S after that.
 
@@ -172,6 +173,20 @@ local function interacting(): boolean
     return clock < interact_until
 end
 
+-- Taking something, for example out of a car trunk: the game walks the body up to it and
+-- lines it up, also without the interact key. Turning the body then makes that take
+-- seconds, and the player cannot move until it is done. Seen live: task 13 from the first
+-- step to the end and 330 while taking it; neither runs while the player walks.
+local TAKE_TASKS = { 13, 330 }
+local function taking(ped: string): boolean
+    for _, id in TAKE_TASKS do
+        if is_true("TASK::GET_IS_TASK_ACTIVE", "h,i32->b", ped, id) then
+            return true
+        end
+    end
+    return false
+end
+
 -- A swing turns and moves the body by itself, also without an opponent, when
 -- IS_PED_IN_MELEE_COMBAT stays false.
 local MELEE_S = 0.6 -- and this long after it, for the next swing of a combo
@@ -260,7 +275,7 @@ end
 vise.on_tick(function(dt: number)
     if not started then
         started = true
-        log("ready (1.9)")
+        log("ready (1.10)")
     end
     if dt <= 0 then
         return
@@ -325,6 +340,13 @@ vise.on_tick(function(dt: number)
     end
     if swinging(ped) then
         note("melee attack")
+        last_set = nil
+        prev_heading = nil
+        engaged = false
+        return
+    end
+    if taking(ped) then
+        note("the game takes something for you")
         last_set = nil
         prev_heading = nil
         engaged = false

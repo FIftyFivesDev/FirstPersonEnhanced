@@ -18,12 +18,13 @@
 --           | "throw" (forced third person, never remembered)
 --   sight = number; a new value asks the DLL for one press of the sights key
 --   view_toggle = number; the same for VODKA's first-person key
--- Written only on a change, never per tick. The DLL also reads three menu switches:
+-- Written only on a change, never per tick. The DLL also reads four menu switches:
 -- "no_cut_blink" removes the game's camera-cut blink, "camera_menu_slot" adds first
--- person to the game's own camera menu (nil = never touched = off for both), and
--- "steady_air_view" keeps the view still in planes and helicopters (nil = on).
+-- person to the game's own camera menu, "left_hand_gun" shows the gun in the left hand
+-- (nil = never touched = off for all three), and "steady_air_view" keeps the view still
+-- in planes and helicopters (nil = on).
 
-local VERSION = "1.61"
+local VERSION = "1.62"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -216,6 +217,12 @@ if okmenu and type(MenuBridge) == "table" then
         stored("steady_air_view", true), function(value: boolean)
             vise.storage.set("steady_air_view", value) -- ViewMemory.dll applies it within a second
             log("steady view in aircraft: " .. (if value then "ON" else "OFF"))
+        end)
+    page:add_toggle("left_hand_gun", "Show the gun in your left hand (EXPERIMENTAL)",
+        "In first person the game does not draw a second gun you hold in the left hand. On: it is drawn. A long gun on your back stays hidden. Experimental: only for game build 1.0.2.1. Default: Off.",
+        stored("left_hand_gun", false), function(value: boolean)
+            vise.storage.set("left_hand_gun", value) -- ViewMemory.dll applies it within a second
+            log("gun in the left hand: " .. (if value then "ON" else "OFF"))
         end)
     local function switch(id: string, label: string, help: string, value: boolean, set: (boolean) -> ())
         page:add_toggle(id, label, help, value, function(v: boolean)

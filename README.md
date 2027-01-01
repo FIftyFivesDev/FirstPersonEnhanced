@@ -2,7 +2,7 @@
 
 Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB / LARP) and Tequila in GTA VI. Needs VISE. Single player only.
 
-**Version 2.3.1.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
+**Version 2.3.2.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
 
 **Mainly tested on Tequila.** The other launchers are still supported, but new versions get less testing there. Please report problems.
 
@@ -11,7 +11,9 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 - Remembers first person separately for on foot, cars, bikes, boats, planes and helicopters
 - Steady first person in planes and helicopters: the view no longer jumps up and down in the cockpit
 - Keeps your third-person camera distance (near or far) when you get into a vehicle in first person
-- Shows the gun in your left hand in first person (experimental, off by default)
+- Shows the gun in your left hand in first person (experimental, on by default)
+- Clean parachute landings in first person: no shaking, no getting stuck
+- Steady view when you jump into water in first person (little tested)
 - Steady first-person camera while getting in and out of cars
 - Your body turns as fast as your mouse in first person, and no longer gets stuck at car trunks
 - Throwing works in first person, and your aiming mode is remembered

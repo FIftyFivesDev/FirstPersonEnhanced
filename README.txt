@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.3.1
+First Person Enhanced for VODKA/LMB/Tequila 2.3.2
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -207,7 +207,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    1.0.2.1; on any other build it does nothing.
    Switch it off in the VISE menu: Steady first person in planes and helicopters.
 
-19. Gun in your left hand (new in 2.3, VISE menu, EXPERIMENTAL, default OFF)
+19. Gun in your left hand (new in 2.3, VISE menu, EXPERIMENTAL,
+    default ON since 2.3.2)
    In first person the game does not draw a second gun that you hold in your left
    hand: the hand looks empty, while third person shows the gun. This option draws
    it. A long gun on your back is meant to stay hidden, as before.
@@ -215,7 +216,7 @@ VODKA's "First-person view" must be ON (see INSTALL).
    Experimental means: it changes game code in memory and has had little testing, so
    far on Tequila only. If you see a gun where it should not be, switch it off.
    It only works on game build 1.0.2.1; on any other build it does nothing.
-   Switch it on in the VISE menu: Show the gun in your left hand (EXPERIMENTAL).
+   The switch is in the VISE menu: Show the gun in your left hand (EXPERIMENTAL).
 
 20. Third-person camera distance (new in 2.3.1, VISE menu, default ON)
    The game saves near or far separately for on foot, cars, bikes, boats and so on.
@@ -224,6 +225,24 @@ VODKA's "First-person view" must be ON (see INSTALL).
    comes back by itself. To choose it, use the game's own way: hold D-pad down, then
    press Y. Set it once for each kind of vehicle.
    It only works on game build 1.0.2.1; on any other build it does nothing.
+
+21. Jumping into water (new in 2.3.2, VISE menu, default ON)
+    In first person the view could spin when you landed in water, because the camera
+    hangs on your head and the game throws the head around there. Now you stay in first
+    person and the view is held steady from the moment you land until you swim. For
+    about two seconds you cannot look around. The jump itself is not changed, nor is
+    walking into water or jumping in in third person. Built from two recorded jumps and
+    tested with them outside the game, not yet confirmed in the game.
+    Switch it off in the VISE menu: Steady first person when you jump into water.
+
+22. Landing with a parachute (new in 2.3.2, VISE menu, default ON)
+    In first person the landing shook, and you could be stuck in place until you
+    jumped, because the landing and the first-person view both turn your body. Now
+    the mod's own first-person camera takes over near the ground, and the game lands in
+    third person behind it. You can look around all the time. About a second after the
+    landing is over, the normal first person is back. Played on Tequila. For a moment
+    the camera can end up inside his head while he lands.
+    Switch it off in the VISE menu: Clean parachute landing in first person.
 
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
@@ -234,9 +253,11 @@ SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Third person in cover                              default ON   (see 9)
 - Third person when someone calls you (weapon out)   default ON   (see 8)
 - Third person when kissing                          default ON   (see 16)
+- Steady first person when you jump into water       default ON   (see 21)
+- Clean parachute landing in first person            default ON   (see 22)
 - Steady first person in planes and helicopters      default ON   (see 18)
 - Keep your third-person camera distance             default ON   (see 20)
-- Show the gun in your left hand (EXPERIMENTAL)      default OFF  (see 19)
+- Show the gun in your left hand (EXPERIMENTAL)      default ON   (see 19)
 - Fast body turn in first person                     default ON   (see 2)
 - First person as a passenger                        default OFF  (see 13)
 Only in Tequila's native version:
@@ -451,6 +472,19 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.3.2  Changed: the gun in your left hand is now shown by default (see 19). If you have
+       used the switch in the VISE menu before, your own choice stays.
+       Fixed: the screen could go black for over a second although the view did not
+       change, for example at the first vehicle after starting the game (reported on
+       LMB). Now it only goes black when the view really changes, and if the change
+       does not come, the black ends early.
+       Fixed: in first person the view could spin when you jumped into water. Now it is
+       held steady until you swim (see 21). Not yet confirmed in the game. There is a
+       switch in the VISE menu, on by default.
+       Fixed: landing with a parachute in first person shook, and you could be stuck
+       until you jumped (see 22). There is a switch in the VISE menu, on by default.
+       Updating from any older version: close the game and replace all three files.
+       ViewMemory.log shows "ViewMemory 1.18 loaded".
 2.3.1  Fixed: in a vehicle, first person could look to the side, in the direction you
        looked before getting in. It happened when you changed to first person with
        your camera key, and could happen with "Third person while getting into

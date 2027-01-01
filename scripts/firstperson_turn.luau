@@ -1,5 +1,5 @@
 --!strict
--- FirstPersonTurn 1.10: in first person on foot, your body turns as fast as your camera.
+-- FirstPersonTurn 1.11: in first person on foot, your body turns as fast as your camera.
 --
 -- The game turns the character slowly (about 250-350 deg/s outside, slower at home),
 -- and the first-person view can only turn so far from the body, so fast mouse turns
@@ -218,6 +218,10 @@ local UNSTEADY = {
     { "PED::IS_PED_IN_PARACHUTE_FREE_FALL", "free fall" },
     { "PED::IS_PED_JUMPING_OUT_OF_VEHICLE", "jumping out of a vehicle" },
 }
+-- Landing with a parachute: the game still holds the body when he already stands. Seen live:
+-- we turned it 46 deg, the game turned it back, and he stood stuck for minutes, until a jump.
+-- Task 68 ran all that time and ended with the jump; it does not run while he walks.
+local CHUTE_TASK = 68
 local STEADY_S = 1.0 -- hands off this long after the last of them
 local AIR_S = 0.2    -- shorter hops (stairs, kerbs) do not count as being in the air
 local steady_at = -math.huge
@@ -233,6 +237,9 @@ local function unsteady(ped: string, dt: number): string?
     air_for = if is_true("ENTITY::IS_ENTITY_IN_AIR", "h->b", ped) then air_for + dt else 0
     if why == nil and air_for >= AIR_S then
         why = "in the air"
+    end
+    if why == nil and is_true("TASK::GET_IS_TASK_ACTIVE", "h,i32->b", ped, CHUTE_TASK) then
+        why = "parachute landing"
     end
     if why == nil and is_true("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false) then
         why = "in a vehicle"
@@ -275,7 +282,7 @@ end
 vise.on_tick(function(dt: number)
     if not started then
         started = true
-        log("ready (1.10)")
+        log("ready (1.11)")
     end
     if dt <= 0 then
         return

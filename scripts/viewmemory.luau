@@ -20,11 +20,11 @@
 --   view_toggle = number; the same for VODKA's first-person key
 -- Written only on a change, never per tick. The DLL also reads four menu switches:
 -- "no_cut_blink" removes the game's camera-cut blink, "camera_menu_slot" adds first
--- person to the game's own camera menu, "left_hand_gun" shows the gun in the left hand
--- (nil = never touched = off for all three), and "steady_air_view" keeps the view still
--- in planes and helicopters (nil = on).
+-- person to the game's own camera menu (nil = never touched = off for both),
+-- "left_hand_gun" shows the gun in the left hand and "steady_air_view" keeps the view
+-- still in planes and helicopters (nil = on for both).
 
-local VERSION = "1.64"
+local VERSION = "1.65"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -97,6 +97,8 @@ local ride: any = { option = stored("passenger_first", false), now = false, boar
 -- Tequila's native version: views without F7 (and its message), an FOV of our own; see tq.tick.
 local tq: any = { option = stored("tequila_direct", false), fov = 0, own_fov = 0, state = 0, scene = false, kiss = false }
 tq.kiss_option = stored("third_kiss", true)
+tq.water_option = stored("steady_water", true)
+tq.chute_option = stored("chute_view", true)
 local last_aim_sights = stored("last_aim_sights", true) -- true = sights, false = shoulder
 
 -- The view the DLL keeps per context (same defaults as the DLL), learned while
@@ -110,6 +112,7 @@ local view_of: { [string]: boolean } = {
     scene = false, -- VISF scene, the same (see tq.scene_tick)
     switch = false, -- Jason <-> Lucia, the same (see tq.switch_tick)
     kiss = false,  -- kissing, the same (see tq.kiss_tick)
+    chute = false, -- parachute landing, the same (see tq.chute_tick)
     ride = true,   -- passenger without a fight: for this ride only, never stored
 }
 -- One view per kind of vehicle. In this script the context stays "vehicle" for all of them:
@@ -225,8 +228,8 @@ if okmenu and type(MenuBridge) == "table" then
             log("keep the camera distance: " .. (if value then "ON" else "OFF"))
         end)
     page:add_toggle("left_hand_gun", "Show the gun in your left hand (EXPERIMENTAL)",
-        "In first person the game does not draw a second gun you hold in the left hand. On: it is drawn. A long gun on your back stays hidden. Experimental: only for game build 1.0.2.1. Default: Off.",
-        stored("left_hand_gun", false), function(value: boolean)
+        "In first person the game does not draw a second gun you hold in the left hand. On: it is drawn. A long gun on your back stays hidden. Experimental: only for game build 1.0.2.1. Default: On.",
+        stored("left_hand_gun", true), function(value: boolean)
             vise.storage.set("left_hand_gun", value) -- ViewMemory.dll applies it within a second
             log("gun in the left hand: " .. (if value then "ON" else "OFF"))
         end)
@@ -249,6 +252,12 @@ if okmenu and type(MenuBridge) == "table" then
     switch("third_kiss", "Third person when kissing",
         "On: when Jason and Lucia kiss, the camera goes to third person and comes back afterwards. Off: you stay in first person, but the view ends up inside the other one's head. Default: On.",
         tq.kiss_option, function(v: boolean) tq.kiss_option = v end)
+    switch("steady_water", "Steady first person when you jump into water",
+        "On: when you land in water, the first-person view stays steady until you swim; for about two seconds you cannot look around. Off: the game's own view, which can spin when you hit the water. Default: On.",
+        tq.water_option, function(v: boolean) tq.water_option = v end)
+    switch("chute_view", "Clean parachute landing in first person",
+        "On: near the ground the mod's own first-person camera takes over while the game lands in third person behind it. Off: the game's own first person, where the landing shakes and you can get stuck until you jump. Default: On.",
+        tq.chute_option, function(v: boolean) tq.chute_option = v end)
     switch("body_turn", "Fast body turn in first person",
         "On: your body turns as fast as you move the mouse (First Person Turn). Off: the game's own slow turning. Default: On.",
         body_turn, function(v: boolean) body_turn = v end)
@@ -309,6 +318,8 @@ local QUICK_OUT_S = 0.15
 local OVERLAY_LOST_S = 0.5  -- not drawn for this long: there is no overlay
 local FADE_TIMEOUT_S = 1.2  -- never keep the screen dark longer than this
 tq.DRIVE_DARK_S = 0.5       -- the player's own change in a vehicle: he has to see the road
+tq.NO_SWITCH_S = 0.7        -- the view has not changed after this long: it will not
+tq.CAMERA_S = 0.5           -- the view has changed, its camera should be there by now
 local TICK_LOST_S = 0.5     -- no game tick for this long: nobody would clear the fade
 
 local fade_a = 0.0                  -- drawn alpha
@@ -342,6 +353,7 @@ local function fade_until(want_fp: boolean)
     fade_hold = -1
     tq.fade_max = FADE_TIMEOUT_S
     tq.ped_was = nil
+    tq.changed_for = 0
 end
 
 local function covered(): boolean
@@ -388,8 +400,16 @@ local function fade_tick(dt: number, ped: string?)
         if fade_quick or fade_hold >= FADE_HOLD_S then
             fade_clear()
         end
-    elseif camera_arrived(ped, fade_wait_fp :: boolean) and in_first_person() == fade_wait_fp then -- in this order: it notes his position every tick
-        fade_hold = 0
+    else
+        local arrived = camera_arrived(ped, fade_wait_fp :: boolean) -- every tick: it notes his position
+        local changed = in_first_person() == fade_wait_fp
+        tq.changed_for = if changed then tq.changed_for + dt else 0
+        if changed and (arrived or tq.changed_for >= tq.CAMERA_S) then
+            fade_hold = 0
+        elseif not changed and fade_age >= tq.NO_SWITCH_S then
+            log(string.format("no view change came: black ended after %.2f s", fade_age))
+            fade_clear()
+        end
     end
     if waited and fade_target == 0 then
         log(string.format("view change in a vehicle: black for %.2f s%s", fade_age, if fade_age >= tq.DRIVE_DARK_S then " (camera not seen arriving)" else ""))
@@ -490,7 +510,7 @@ local toggle_token = 0
 
 -- "none": the DLL presses the first-person key when asked, but remembers no view.
 local function write_state(ctx: string)
-    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" or ctx == "kiss" or ctx == "switch" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
+    vise.storage.set("state", { ctx = if ctx == "board" or ctx == "call" or ctx == "cover" or ctx == "scene" or ctx == "kiss" or ctx == "chute" or ctx == "switch" then "throw" elseif ctx == "ride" then "none" elseif ctx == "vehicle" then tq.kind else ctx, sight = sight_token, view_toggle = toggle_token })
 end
 
 local function publish(ctx: string)
@@ -592,7 +612,7 @@ local function f7_pressed(ped: string)
     local was_fp = in_first_person()
     -- Behind our own camera the game's still has to be switched (1), or it lands in the sea.
     -- The same below VISF's camera, also when its scene starts out of one of the game's own.
-    local ours = eye_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)
+    local ours = eye_cam ~= nil or tq.water_cam ~= nil or tq.chute_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)
     local by_helper = vise.time.clock() < helper_f7_until
     helper_f7_until = 0
     player_f7 = player_f7 or not by_helper
@@ -692,7 +712,7 @@ function tq.tick(ped: string): boolean
         return false
     elseif new then
         f7_pressed(ped)
-    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)) then
+    elseif buffer.readu8(page, 27) == 1 and in_first_person() and (eye_cam ~= nil or tq.water_cam ~= nil or tq.chute_cam ~= nil or tq.scene or tq.switching or tq.kiss or camera_is_ours(ped)) then
         leave_first_person() -- the DLL has not seen it yet
     end
     return new
@@ -724,7 +744,7 @@ local function f7_tick(dt: number, ped: string)
         if not in_first_person() then
             return -- F7 worked normally
         end
-        if eye_cam == nil and not camera_is_ours(ped) then
+        if eye_cam == nil and tq.water_cam == nil and tq.chute_cam == nil and not camera_is_ours(ped) then
             log("F7 left no first person, but a scene/cutscene owns the camera; not touching it")
             return
         end
@@ -1488,6 +1508,10 @@ local function player_context(ped: string, seated: boolean): string
         return if eye_phase == "out" then "board" elseif ride.now then "ride" else "vehicle"
     elseif third_vehicle and native_true("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", ped) then
         return if view_of.vehicle then "board" else "vehicle"
+    elseif tq.chute_phase == "out" then
+        return "chute"
+    elseif tq.chute_phase == "in" then
+        return "foot"
     elseif tq.kiss then
         return "kiss"
     elseif in_call then
@@ -1498,11 +1522,84 @@ local function player_context(ped: string, seated: boolean): string
     return "foot"
 end
 
+-- This script and the DLL each remember the views. Where the two differed (one of the files
+-- lost, or a DLL that cannot press the key), the screen went black for a change that never
+-- came, until this script had learned the view: at the first vehicle after every start (a
+-- player's report from LMB). The DLL makes the changes, so ask it (bytes 64-72 of its page, see
+-- publish_views there). Returns nil if it does not say: older than 1.18, or not there.
+tq.VIEW_BYTES = { foot = 67, vehicle = 68, bike = 69, boat = 70, plane = 71, heli = 72 }
+function tq.dll_page(): buffer?
+    local ok, page = pcall(function(): buffer?
+        return vise.memory.read(0x564D4B000000, 73) -- SIGHT_KEYS_ADDR
+    end)
+    if ok and page ~= nil and buffer.len(page) >= 73 and buffer.readstring(page, 0, 8) == "VMKEYS01" and buffer.readu8(page, 64) == 1 then
+        return page
+    end
+    return nil
+end
+function tq.will_switch(ctx: string): boolean?
+    local page = if ctx == "ride" then nil else tq.dll_page() -- a ride asks for the key itself
+    if page == nil then
+        return nil
+    end
+    local at = tq.VIEW_BYTES[if ctx == "vehicle" then tq.kind else ctx] -- nil: always third person
+    local wanted = at ~= nil and buffer.readu8(page, at) == 1
+    return buffer.readu8(page, 66) == 1 and (buffer.readu8(page, 65) == 1) ~= wanted
+end
+-- Its memory counts, except for the view that is being learned right now.
+function tq.take_views()
+    local now = vise.time.clock()
+    if now < (tq.views_at or 0) or fade_target ~= 0 or (published ~= nil and since_publish <= LEARN_S) then
+        return
+    end
+    tq.views_at = now + 1
+    local page = tq.dll_page()
+    if page == nil then
+        return
+    end
+    for name, at in tq.VIEW_BYTES do
+        local view = buffer.readu8(page, at) == 1
+        local foot = name == "foot"
+        local mine = if foot then view_of.foot else tq.views[name]
+        if mine ~= view and published ~= (if foot then "foot" else "vehicle") then
+            log(string.format("view memory: %s is first person %s, as the DLL has it", name, if view then "on" else "off"))
+            if foot then
+                view_of.foot = view
+            else
+                tq.views[name] = view
+                if name == tq.kind then
+                    view_of.vehicle = view
+                end
+            end
+            vise.storage.set("view_" .. name, view)
+        end
+    end
+end
+-- Did the change we went black for come? If not, no more black until one does.
+function tq.check_switch(fp: boolean)
+    if tq.want == nil then
+        return
+    elseif published ~= tq.want_ctx then
+        tq.want = nil
+    elseif fp == tq.want then
+        tq.want = nil
+        tq.no_switch = false
+    elseif vise.time.clock() - tq.want_at > 1.2 then
+        tq.want = nil
+        if not tq.no_switch then
+            tq.no_switch = true
+            log("the view does not follow (is ViewMemory.dll running?): no fades until it does")
+        end
+    end
+end
+
 local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
+    tq.check_switch(fp)
     if ctx == published then
         cancel_switch()
         since_publish += dt
-        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "kiss" and ctx ~= "switch" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
+        tq.take_views()
+        if ctx ~= "board" and ctx ~= "call" and ctx ~= "cover" and ctx ~= "scene" and ctx ~= "kiss" and ctx ~= "chute" and ctx ~= "switch" and ctx ~= "ride" and view_of[ctx] ~= fp and since_publish > LEARN_S
             and fade_target == 0 and camera_is_ours(ped) then
             view_of[ctx] = fp
             if ctx == "vehicle" then
@@ -1528,12 +1625,15 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     -- Taking cover cannot wait for it: straight to black, like the player's own F7.
     -- Behind our own entry camera nobody sees the switch: no wait, no fade.
     -- Nor can a fight that starts while riding along.
-    local at_once = ctx == "cover" or ctx == "scene" or ctx == "switch" or eye_phase ~= nil or (published == "ride" and ctx == "vehicle")
+    local at_once = ctx == "cover" or ctx == "scene" or ctx == "switch" or eye_phase ~= nil or tq.chute_cam ~= nil or (published == "ride" and ctx == "vehicle")
     -- Nor is there anything to hide in a cutscene, which has a camera of its own. There the
     -- player gets in and out of vehicles as well, and the screen went black for it.
-    local fade = eye_phase == nil and ctx ~= "switch" and fades_show() and published ~= nil and view_of[ctx] ~= fp
-        and (eye_cam ~= nil or native_true("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")) -- eye_cam: our own
+    local fade = eye_phase == nil and tq.chute_cam == nil and ctx ~= "switch" and fades_show() and published ~= nil and view_of[ctx] ~= fp
+        and (eye_cam ~= nil or tq.water_cam ~= nil or native_true("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")) -- the first two: our own
         and not native_true("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b")
+    if fade and (tq.no_switch or tq.will_switch(ctx) == false) then
+        fade = false
+    end
     local from_cover = published == "cover" and ctx == "foot" -- COVER_BACK_S was the stability wait
     if fade then
         fade_quick = at_once or from_cover
@@ -1560,6 +1660,9 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
     player_f7 = false
     if view_of[ctx] ~= fp or (after_call and fp) then
         expect_helper_f7(view_of[ctx])
+    end
+    if view_of[ctx] ~= fp and ctx ~= "ride" then
+        tq.want, tq.want_ctx, tq.want_at = view_of[ctx], ctx, vise.time.clock()
     end
     if fade then
         fade_until(view_of[ctx])
@@ -2085,9 +2188,378 @@ local function eye_tick(dt: number, ped: string, seated: boolean, fp: boolean)
     end
 end
 
+-- Landing in water in first person. The game's camera hangs on the head, and the animation that
+-- turns the jump into swimming throws the head around: recorded live, the view swung 72 deg left
+-- and 150 right while the body did not turn at all, from 0.13 to 1.2 s after "swimming" came on.
+-- So a camera of our own takes over right there: at the same place, looking where he looked when
+-- he landed, only coming up from looking down. In the air nothing changes. Then the game's
+-- camera is turned to the same direction and takes over again. No mouse look meanwhile.
+-- Only out of the air: walking into water or coming up at a wave is no reason.
+tq.WATER_S = 1.5        -- steady at least this long
+tq.WATER_LONG_S = 2.6   -- and until the game's camera has come to rest, at most this long: in
+tq.WATER_REST_S = 0.2   -- a second recording the last swing came 1.4 to 1.9 s after landing
+tq.WATER_REST_DPS = 100
+tq.WATER_TURN_S = 0.4   -- then up to this long to turn the game's camera
+tq.WATER_GLIDE_S = 1.0  -- did not work: glide over to where it looks, at most this long
+tq.WATER_MAX_S = 5.0
+tq.WATER_UP_S = 1.0     -- from looking down to looking ahead
+tq.WATER_STRAIGHT = 10  -- degrees
+tq.AIR_GAP_S = 0.5      -- "jumping" and "in the air" end just before "swimming" starts
+tq.DRY_S = 0.4          -- out of the water this long before it counts as landing in it
+tq.air_ago, tq.dry_for = math.huge, 0.0
+function tq.water_stop(blend: boolean, why: string)
+    local cam = tq.water_cam
+    if cam == nil then
+        return
+    end
+    tq.water_cam = nil
+    pcall(vise.native.call, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, blend, if blend then EYE_BACK_MS else 0, true, false, 0)
+    if blend and eye_old == nil then
+        eye_old, eye_old_for = cam, 0
+    else
+        eye_destroy(cam)
+    end
+    log(string.format("water: own camera off after %.1f s (%s); the game's swung up to %.0f deg, mouse %.2f", tq.water_age, why, tq.water_swing, tq.water_mouse))
+end
+function tq.water_tick(dt: number, ped: string, seated: boolean, aiming: boolean, fp: boolean)
+    local okp, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local was = tq.water_was -- rendered camera positions are one tick old, so compare with him then
+    tq.water_was = if okp and type(x) == "number" then { x, y, z } else nil
+    if seated or not tq.water_option or tq.water_was == nil then
+        tq.water_stop(false, if seated then "in a vehicle" else "switched off")
+        tq.air_ago, tq.dry_for = math.huge, 0
+        return
+    end
+    local wet = native_true("PED::IS_PED_SWIMMING", "h->b", ped)
+    local air = native_true("PED::IS_PED_JUMPING", "h->b", ped) or native_true("ENTITY::IS_ENTITY_IN_AIR", "h->b", ped)
+        or native_true("PED::IS_PED_DIVING", "h->b", ped)
+    tq.air_ago = if air then 0 else tq.air_ago + dt
+    local landed = wet and tq.dry_for >= tq.DRY_S and tq.air_ago <= tq.AIR_GAP_S
+    tq.dry_for = if wet then 0 else tq.dry_for + dt
+    if tq.water_cam == nil and not (landed and fp and not aiming and was ~= nil and eye_cam == nil and eye_old == nil and tq.chute_cam == nil and camera_is_ours(ped)) then
+        -- His face is found while he still stands upright, at the start of a jump.
+        if air and not wet and fp and eye_cam == nil and eye_face_ped ~= ped and tq.water_face ~= ped then
+            tq.water_face = ped
+            find_face(ped)
+        end
+        return
+    end
+
+    local okr, gpitch, _, gyaw = pcall(vise.native.call, "CAMERA::GET_GAMEPLAY_CAM_ROT", "i32->v3", 2)
+    if not okr or type(gpitch) ~= "number" or type(gyaw) ~= "number" then
+        tq.water_stop(false, "direction unknown")
+        return
+    end
+    gpitch, gyaw = math.deg(gpitch), math.deg(gyaw)
+    local okc, cx, cy, cz = pcall(vise.native.call, if tq.water_cam == nil then "CAMERA::GET_FINAL_RENDERED_CAM_COORD" else "CAMERA::GET_GAMEPLAY_CAM_COORD", "->v3")
+    local off: { number }? = nil -- from him to the game's camera
+    if okc and type(cx) == "number" and was ~= nil then
+        off = { cx - was[1], (cy :: any) - was[2], (cz :: any) - was[3] }
+        if (off :: any)[1] ^ 2 + (off :: any)[2] ^ 2 + (off :: any)[3] ^ 2 > 1.2 ^ 2 then
+            off = nil
+        end
+    end
+    local function near(): number
+        if eye_face_ped ~= ped then
+            return EYE_NEAR
+        end
+        local o = tq.water_off
+        return face_near(ped, (x :: any) + o[1], (y :: any) + o[2], (z :: any) + o[3], math.rad(tq.water_yaw), math.rad(tq.water_pitch))
+    end
+
+    if tq.water_cam == nil then
+        if off == nil then
+            log("water: no steady view, the camera is not at his head")
+            return
+        end
+        tq.water_off, tq.water_yaw, tq.water_pitch, tq.water_from = off, gyaw, gpitch, gpitch
+        tq.water_age, tq.water_calm, tq.water_turn, tq.water_tries, tq.water_glide = 0, 0, 0, 0, 0
+        tq.water_swing, tq.water_mouse = 0, 0
+        tq.water_game, tq.water_rest = gyaw, 0
+        local o = tq.water_off
+        local ok, cam = pcall(vise.native.call, "CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
+            vise.joaat("DEFAULT_SCRIPTED_CAMERA"), x + o[1], (y :: any) + o[2], (z :: any) + o[3], math.rad(gpitch), 0.0, math.rad(gyaw), rendered_fov() or fov_foot or 68.0, true, 2)
+        if not ok or type(cam) ~= "number" or cam == 0 then
+            log("water: own camera could not be made: " .. tostring(cam))
+            return
+        end
+        tq.water_cam = cam
+        pcall(vise.native.call, "CAMERA::SET_CAM_NEAR_CLIP", "i32,f32->", cam, near())
+        pcall(vise.native.call, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
+        pcall(vise.native.call, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, false, 0, true, false, 0)
+        log(string.format("water: landed in first person, own camera on (looking %.0f deg down)", -gpitch))
+        return
+    end
+
+    tq.water_age += dt
+    if not fp then
+        tq.water_stop(false, "no longer first person")
+        return
+    elseif native_true("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", ped) then
+        tq.water_stop(false, "getting into a vehicle")
+        return
+    elseif native_true("PED::IS_PED_DEAD_OR_DYING", "h,b->b", ped, true) then
+        tq.water_stop(false, "dead")
+        return
+    elseif aiming or tq.dry_for > 0.3 or tq.water_age > tq.WATER_MAX_S then
+        tq.water_stop(true, if aiming then "aiming" elseif tq.dry_for > 0.3 then "out of the water" else "time limit")
+        return
+    end
+    for _, c in { "INPUT_LOOK_LR", "INPUT_LOOK_UD" } do -- for the log: was it the player?
+        local okm, v = pcall(vise.native.call, "PAD::GET_CONTROL_NORMAL", "i32,u32->f32", 0, vise.joaat(c))
+        if okm and type(v) == "number" then
+            tq.water_mouse = math.max(tq.water_mouse, math.abs(v))
+        end
+    end
+    local thrown = native_true("PED::IS_PED_RAGDOLL", "h->b", ped) or native_true("TASK::IS_PED_GETTING_UP", "h->b", ped)
+    tq.water_calm = if thrown and tq.water_turn == 0 then 0 else tq.water_calm + dt
+    local aside = wrap180(gyaw - tq.water_yaw)
+    tq.water_rest = if math.abs(wrap180(gyaw - tq.water_game)) > tq.WATER_REST_DPS * dt then 0 else tq.water_rest + dt
+    tq.water_game = gyaw
+    if tq.water_turn == 0 then
+        tq.water_swing = math.max(tq.water_swing, math.abs(aside))
+    end
+    local p = math.clamp(tq.water_age / tq.WATER_UP_S, 0, 1)
+    if tq.water_glide == 0 then
+        tq.water_pitch = tq.water_from + (math.clamp(tq.water_from, -5, 20) - tq.water_from) * p * p * (3 - 2 * p)
+    end
+    if off ~= nil then -- his head bobs: follow it softly
+        local keep = math.exp(-dt / 0.15)
+        for i = 1, 3 do
+            tq.water_off[i] = (off :: any)[i] + (tq.water_off[i] - (off :: any)[i]) * keep
+        end
+    end
+    if tq.water_turn > 0 or (tq.water_calm >= tq.WATER_S and (tq.water_rest >= tq.WATER_REST_S or tq.water_calm >= tq.WATER_LONG_S)) then
+        tq.water_turn += dt
+        if tq.water_glide == 0 and math.abs(aside) <= tq.WATER_STRAIGHT and (tq.water_tries > 0 or tq.water_turn > 0.1) then
+            tq.water_stop(true, string.format("swimming, game camera %.0f deg off after %d turns", aside, tq.water_tries))
+            return
+        elseif tq.water_turn < tq.WATER_TURN_S then
+            if math.abs(aside) > tq.WATER_STRAIGHT and tq.water_tries < 3 and tq.water_turn > tq.water_tries * 0.12 then
+                tq.water_tries += 1
+                local okh, rel = pcall(vise.native.call, "CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING", "->f32")
+                if okh and type(rel) == "number" then
+                    pcall(vise.native.call, "CAMERA::_CUT_GAMEPLAY_CAM_TO_RELATIVE_HEADING_AND_PITCH", "f32,f32->",
+                        math.rad(wrap180(math.deg(rel) - aside)), math.rad(tq.water_pitch))
+                end
+            end
+        else -- it does not turn: go to where it looks, without a jump
+            tq.water_glide += dt
+            local part = 1 - math.exp(-dt / 0.2)
+            tq.water_yaw += aside * part
+            tq.water_pitch += (gpitch - tq.water_pitch) * part
+            if math.abs(aside) < 4 or tq.water_glide >= tq.WATER_GLIDE_S then
+                tq.water_stop(true, string.format("swimming, glided to the game camera, %.0f deg left", aside))
+                return
+            end
+        end
+    end
+    local cam, o = tq.water_cam, tq.water_off
+    local ok1 = pcall(vise.native.call, "CAMERA::SET_CAM_COORD", "i32,v3,b->", cam, x + o[1], (y :: any) + o[2], (z :: any) + o[3], false)
+    local ok2 = pcall(vise.native.call, "CAMERA::SET_CAM_ROT", "i32,v3,i32,b->", cam, math.rad(tq.water_pitch), 0.0, math.rad(tq.water_yaw), 2, false)
+    pcall(vise.native.call, "CAMERA::SET_CAM_NEAR_CLIP", "i32,f32->", cam, near())
+    if not ok1 or not ok2 then
+        tq.water_stop(false, "camera refused")
+    end
+end
+
+-- Landing with a parachute in first person. Recorded live: from the tick the parachute lets go the
+-- landing animation and the first-person view both turn the body, 45 deg back and forth in every
+-- tick for 2 s, and then he stands stuck in the landing task (68) until he jumps. In third
+-- person the landing is clean and the task ends after about 3 s. So shortly before the ground
+-- the game goes to third person ("throw" for the DLL), and a camera of our own at his eyes keeps
+-- the first-person picture. The game's camera still follows the mouse, ours copies its direction.
+tq.CHUTE_TASK = 68
+tq.CHUTE_NEAR = 30.0     -- metres above the ground: about 5 s, a dive under the parachute 2 s
+tq.CHUTE_DONE_S = 0.3    -- landing over this long
+tq.CHUTE_LAND_S = 9.0    -- at most this long after the landing
+tq.CHUTE_MAX_S = 120.0
+tq.CHUTE_SWITCH_S = 1.5  -- the game's view must have changed by then
+function tq.chute_stop(blend: boolean, why: string)
+    local cam = tq.chute_cam
+    tq.chute_phase = nil
+    if cam == nil then
+        return
+    end
+    tq.chute_cam = nil
+    pcall(vise.native.call, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, blend, if blend then EYE_BACK_MS else 0, true, false, 0)
+    if blend and eye_old == nil then
+        eye_old, eye_old_for = cam, 0
+    else
+        eye_destroy(cam)
+    end
+    log(string.format("parachute: own camera off after %.1f s (%s)", tq.chute_age, why))
+end
+-- Near clip that hides his own face, as in face_near, but without the lead of the vehicle entry.
+function tq.chute_near(ped: string, cx: number, cy: number, cz: number, yaw: number, pitch: number): number
+    local reach = -1.0
+    if eye_face_ped == ped then
+        local ax, ay, az = -math.sin(yaw) * math.cos(pitch), math.cos(yaw) * math.cos(pitch), math.sin(pitch)
+        for _, i in eye_face do
+            local x, y, z = bone(ped, i)
+            if x ~= nil then
+                reach = math.max(reach, (x - cx) * ax + (y - cy) * ay + (z - cz) * az)
+            end
+        end
+    end
+    return math.clamp(reach + EYE_BEARD + 0.04, EYE_NEAR, EYE_NEAR_MAX)
+end
+function tq.chute_tick(dt: number, ped: string, seated: boolean, aiming: boolean, fp: boolean)
+    local okp, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local was = tq.chute_was
+    tq.chute_was = if okp and type(x) == "number" then { x, y, z } else nil
+    if seated or not tq.chute_option or tq.chute_was == nil or was == nil then
+        tq.chute_stop(false, if seated then "in a vehicle" else "switched off or no position")
+        return
+    end
+    local landing = native_true("TASK::GET_IS_TASK_ACTIVE", "h,i32->b", ped, tq.CHUTE_TASK)
+    if tq.chute_cam == nil and not landing then
+        tq.chute_skip = false
+        return
+    end
+    local flying = native_true("ENTITY::IS_ENTITY_ATTACHED", "h->b", ped) or native_true("ENTITY::IS_ENTITY_IN_AIR", "h->b", ped)
+
+    if tq.chute_cam == nil then
+        if tq.chute_skip or not fp or aiming or eye_cam ~= nil or eye_old ~= nil or tq.water_cam ~= nil or not camera_is_ours(ped) then
+            return
+        end
+        if flying then
+            local okh, high = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", ped, false)
+            if okh and type(high) == "number" and high > tq.CHUTE_NEAR then
+                return
+            end
+        end
+        if tq.no_switch or tq.will_switch("chute") == false then
+            tq.chute_skip = true
+            log("parachute: the view cannot be switched, the landing stays as it is")
+            return
+        end
+        local okr, gpitch, _, gyaw = pcall(vise.native.call, "CAMERA::GET_GAMEPLAY_CAM_ROT", "i32->v3", 2)
+        local okc, cx, cy, cz = pcall(vise.native.call, "CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
+        if not okr or type(gpitch) ~= "number" or type(gyaw) ~= "number" or not okc or type(cx) ~= "number" then
+            tq.chute_skip = true
+            return
+        end
+        -- rendered positions are one tick old: compare with him then
+        tq.chute_off = { cx - was[1], (cy :: any) - was[2], (cz :: any) - was[3] }
+        for i = 1, 3 do
+            if math.abs(tq.chute_off[i]) > 1.2 then
+                tq.chute_off = { 0, 0, 0.6 }
+                break
+            end
+        end
+        local ok, cam = pcall(vise.native.call, "CAMERA::CREATE_CAMERA_WITH_PARAMS", "u32,v3,v3,f32,b,i32->i32",
+            vise.joaat("DEFAULT_SCRIPTED_CAMERA"), (x :: any) + tq.chute_off[1], (y :: any) + tq.chute_off[2], (z :: any) + tq.chute_off[3], gpitch, 0.0, gyaw, rendered_fov() or fov_foot or 68.0, true, 2)
+        if not ok or type(cam) ~= "number" or cam == 0 then
+            tq.chute_skip = true
+            log("parachute: own camera could not be made: " .. tostring(cam))
+            return
+        end
+        tq.chute_cam, tq.chute_phase = cam, "out"
+        tq.chute_age, tq.chute_for, tq.chute_done, tq.chute_ground, tq.chute_third = 0, 0, 0, 0, false
+        tq.chute_yaw, tq.chute_pitch, tq.chute_dyaw, tq.chute_dpitch = math.deg(gyaw), math.deg(gpitch), 0, 0
+        tq.chute_fp, tq.chute_same = fp, 0
+        pcall(vise.native.call, "CAMERA::SET_CAM_NEAR_CLIP", "i32,f32->", cam, EYE_NEAR)
+        pcall(vise.native.call, "CAMERA::SET_CAM_ACTIVE", "i32,b->", cam, true)
+        pcall(vise.native.call, "CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, false, 0, true, false, 0)
+        log("parachute: near the ground in first person, own camera on" .. (if flying then "" else " (already down)"))
+        return
+    end
+
+    tq.chute_age += dt
+    tq.chute_for += dt
+    if tq.chute_fp ~= fp then
+        tq.chute_fp, tq.chute_same = fp, 0
+    else
+        tq.chute_same += dt
+    end
+    local wet = in_water(ped)
+    local thrown = native_true("PED::IS_PED_RAGDOLL", "h->b", ped) or native_true("TASK::IS_PED_GETTING_UP", "h->b", ped)
+    tq.chute_ground = if flying and not wet then 0 else tq.chute_ground + dt
+    tq.chute_done = if landing or thrown or (flying and not wet) then 0 else tq.chute_done + dt
+    if native_true("PED::IS_PED_DEAD_OR_DYING", "h,b->b", ped, true) then
+        tq.chute_skip = true
+        tq.chute_stop(false, "dead")
+        return
+    elseif native_true("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", ped) then
+        tq.chute_stop(false, "getting into a vehicle")
+        return
+    elseif tq.chute_age > tq.CHUTE_MAX_S then
+        tq.chute_skip = true
+        tq.chute_stop(true, "time limit")
+        return
+    end
+    if tq.chute_phase == "out" then
+        if not fp then
+            tq.chute_third = true
+        elseif tq.chute_same > (if tq.chute_third then 0.3 else tq.CHUTE_SWITCH_S) then
+            tq.chute_skip = true
+            tq.chute_stop(true, if tq.chute_third then "you changed the view" else "the game's view did not change")
+            return
+        end
+        -- after water: until he swims calmly, see tq.water_tick
+        if tq.chute_done >= (if wet then tq.WATER_S else tq.CHUTE_DONE_S) or tq.chute_ground >= tq.CHUTE_LAND_S or (aiming and tq.chute_done > 0) then
+            if not view_of.foot then
+                tq.chute_stop(false, "third person on foot")
+                return
+            end
+            tq.chute_phase, tq.chute_for = "in", 0 -- context "foot": back to first person behind our camera
+        end
+    elseif (fp and tq.chute_same >= EYE_IN_S + 0.3) or tq.chute_for >= EYE_BACK_S then
+        tq.chute_stop(fp, string.format("down, back in first person %s, %.1f s after the landing", tostring(fp), tq.chute_ground))
+        return
+    end
+
+    -- Direction: the game's camera. Around a change of its view ours holds still, then closes the gap.
+    local okr, gpitch, _, gyaw = pcall(vise.native.call, "CAMERA::GET_GAMEPLAY_CAM_ROT", "i32->v3", 2)
+    if okr and type(gpitch) == "number" and type(gyaw) == "number" then
+        gpitch, gyaw = math.deg(gpitch), math.deg(gyaw)
+        if tq.chute_same < 0.12 and (tq.chute_third or not fp) then
+            tq.chute_dyaw, tq.chute_dpitch = wrap180(tq.chute_yaw - gyaw), tq.chute_pitch - gpitch
+        else
+            local keep = math.exp(-dt / 0.25)
+            tq.chute_dyaw *= keep
+            tq.chute_dpitch *= keep
+        end
+        tq.chute_yaw, tq.chute_pitch = gyaw + tq.chute_dyaw, math.clamp(gpitch + tq.chute_dpitch, -85, 85)
+    end
+    local yaw, pitch = math.rad(tq.chute_yaw), math.rad(tq.chute_pitch)
+    local fx, fy, fz = nil, 0.0, 0.0
+    if eye_face_ped == ped then
+        fx, fy, fz = face_middle(ped)
+    end
+    if fx ~= nil then -- else: stays where the game's camera was
+        local to = { (fx :: any) - math.sin(yaw) * math.cos(pitch) * EYE_OUT - (x :: any), fy + math.cos(yaw) * math.cos(pitch) * EYE_OUT - (y :: any), fz + math.sin(pitch) * EYE_OUT - (z :: any) }
+        if to[1] ^ 2 + to[2] ^ 2 + to[3] ^ 2 < 1.5 ^ 2 then
+            local keep = math.exp(-dt / (if tq.chute_age < 0.5 then 0.15 else 0.05))
+            for i = 1, 3 do
+                tq.chute_off[i] = to[i] + (tq.chute_off[i] - to[i]) * keep
+            end
+        end
+    end
+    local o = tq.chute_off
+    local px, py, pz = (x :: any) + o[1], (y :: any) + o[2], (z :: any) + o[3]
+    local near = tq.chute_near(ped, px, py, pz, yaw, pitch)
+    -- he moves on before the picture is drawn
+    local sx, sy, sz = (x :: any) - was[1], (y :: any) - was[2], (z :: any) - was[3]
+    if sx * sx + sy * sy + sz * sz < 2.0 ^ 2 then
+        px += sx; py += sy; pz += sz
+    end
+    local cam = tq.chute_cam
+    local ok1 = pcall(vise.native.call, "CAMERA::SET_CAM_COORD", "i32,v3,b->", cam, px, py, pz, false)
+    local ok2 = pcall(vise.native.call, "CAMERA::SET_CAM_ROT", "i32,v3,i32,b->", cam, pitch, 0.0, yaw, 2, false)
+    pcall(vise.native.call, "CAMERA::SET_CAM_NEAR_CLIP", "i32,f32->", cam, near)
+    if not ok1 or not ok2 then
+        tq.chute_skip = true
+        tq.chute_stop(false, "camera refused")
+    end
+end
+
 -- ---------------------------------------------------------------- main
 vise.on_unload(function(_reason: string)
     eye_stop(false, "unloaded")
+    tq.water_stop(false, "unloaded")
+    tq.chute_stop(false, "unloaded")
     if eye_old ~= nil then
         eye_destroy(eye_old :: number)
     end
@@ -2134,6 +2606,8 @@ local function main_tick(dt: number)
     local okp, ped = pcall(vise.native.call, "PLAYER::PLAYER_PED_ID", "->h")
     if not okp or type(ped) ~= "string" or not vise.native.handle_valid(ped) then
         eye_stop(false, "no player")
+        tq.water_stop(false, "no player")
+        tq.chute_stop(false, "no player")
         cancel_switch()
         fade_tick(dt, nil)
         return
@@ -2152,11 +2626,15 @@ local function main_tick(dt: number)
     if tq.scene then
         throwing = false
         eye_stop(false, "VISF scene")
+        tq.water_stop(false, "VISF scene")
+        tq.chute_stop(false, "VISF scene")
         context_tick(dt, ped, "scene", fp)
         return
     elseif tq.switching then
         throwing = false
         eye_stop(false, "character switch")
+        tq.water_stop(false, "character switch")
+        tq.chute_stop(false, "character switch")
         context_tick(dt, ped, "switch", fp)
         return
     end
@@ -2164,6 +2642,8 @@ local function main_tick(dt: number)
     local aiming = native_true("PLAYER::IS_PLAYER_FREE_AIMING", "i32->b", 0)
     tq.kind_tick(ped, seated == true)
     ride.tick(dt, ped, seated == true, aiming, fp)
+    tq.water_tick(dt, ped, seated == true, aiming, fp)
+    tq.chute_tick(dt, ped, seated == true, aiming, fp)
     eye_tick(dt, ped, seated == true, fp)
     phone_tick(dt, ped, fp)
     tq.kiss_tick(dt, ped, seated == true, fp)

@@ -37,7 +37,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.17"
+#define VERSION "1.18"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -537,6 +537,7 @@ static const char *fp_key_name(const Binding *key) { return usable(key) ? key->n
 // possible, 1 possible, 2 in use; 27 = 1 while the view has to leave first person; 28 counts
 // the switches; 29 = 1 when the last one goes into first person; 30 = Tequila's own FOV.
 // 31 is for VISF, see there.
+// 64-72: what this DLL does with the views, see publish_views.
 #define SHARED_ADDR ((LPVOID)(ULONG_PTR)0x564D4B000000ULL)
 static volatile BYTE *g_page;
 static void publish_keys(const KeyList *k, const Binding *fp_key) {
@@ -594,6 +595,19 @@ static void save_memory(void) {
     if (h == INVALID_HANDLE_VALUE) return;
     DWORD w; WriteFile(h, buf, (DWORD)n, &w, NULL); CloseHandle(h);
     MoveFileExW(tmp, g_memfile, MOVEFILE_REPLACE_EXISTING);
+}
+
+// The script goes black for a view change before it asks for it. It has to know whether one
+// will come: it used to go by its own memory of the views, and where that differed from ours
+// the screen stayed black for over a second for nothing. 64 = 1 once this is valid, 65 = first
+// person is on, 66 = we can press the key, 67-72 = the remembered views, foot to heli.
+static void publish_views(int fp, BOOL able) {
+    if (!g_page) return;
+    g_page[65] = fp == 1;
+    g_page[66] = able && fp >= 0;
+    for (int c = CTX_FOOT; c <= CTX_HELI; c++) g_page[66 + c] = mem_view[c] != 0;
+    MemoryBarrier();
+    g_page[64] = 1;
 }
 
 static int read_state(ULONGLONG *sight, ULONGLONG *toggle) { // -1 = unreadable (retry)
@@ -1070,7 +1084,7 @@ static DWORD WINAPI code_worker(LPVOID unused) {
     if (!gun_ok) logf("gun in the left hand: unexpected code (changed by another mod?), left alone");
     if (!blink_ok && !slot_ok && !air_ok && !gun_ok) return 0;
 
-    BOOL skip = FALSE, slot = FALSE, air = TRUE, gun = FALSE, loaded = FALSE; // the defaults, as in viewmemory.luau
+    BOOL skip = FALSE, slot = FALSE, air = TRUE, gun = TRUE, loaded = FALSE; // the defaults, as in viewmemory.luau
     BYTE *filter = NULL, *page = NULL, *gun_page = NULL;
     int gun_writes = 0;
     LONG gun_seen = 0;
@@ -1748,6 +1762,7 @@ static DWORD WINAPI worker(LPVOID unused) {
                 switch_view(&key, wanted);
             }
         }
+        publish_views(fp, usable(&key));
     }
     return 0;
 }

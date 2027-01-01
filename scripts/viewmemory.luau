@@ -24,7 +24,7 @@
 -- (nil = never touched = off for all three), and "steady_air_view" keeps the view still
 -- in planes and helicopters (nil = on).
 
-local VERSION = "1.62"
+local VERSION = "1.63"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -1058,10 +1058,50 @@ local function key_listen_tick()
     end
 end
 
+-- First person in a vehicle takes over the direction of the third-person camera, and that one
+-- keeps looking where the player looked before he got in (live: 80 degrees to the side). The
+-- game takes the command to look ahead only in third person, so it has to come before the
+-- change. True while the camera still turns; gives up after a moment.
+function tq.turning_ahead(ped: string): boolean
+    local c = vise.time.clock()
+    if tq.turn_at == nil or c - tq.turn_at > 1 then
+        tq.turn_at = c
+    end
+    if c - tq.turn_at > 0.25 then
+        return false
+    end
+    local okh, heading = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", ped)
+    local okr, _, _, yaw = pcall(vise.native.call, "CAMERA::GET_GAMEPLAY_CAM_ROT", "i32->v3", 2)
+    if not okh or not okr or type(heading) ~= "number" or type(yaw) ~= "number" then
+        return false
+    end
+    local off = (math.deg(yaw - heading) + 180) % 360 - 180
+    if math.abs(off) <= 8 then
+        return false
+    end
+    if c == tq.turn_at then
+        log(string.format("first person in a vehicle: camera turned ahead, it was %.0f deg off", off))
+    end
+    pcall(vise.native.call, "CAMERA::_CUT_GAMEPLAY_CAM_TO_RELATIVE_HEADING_AND_PITCH", "f32,f32->", 0.0, 0.0)
+    return true
+end
+
 local function camera_key_tick(ped: string)
     local c = vise.time.clock()
     local resumed = c - camera_tick_at > 0.5 -- pressed while the game was paused or loading
     camera_tick_at = c
+    if tq.key_held ~= nil then -- pressed already, the camera turns ahead first
+        if c - tq.key_held < 0.5 and tq.turning_ahead(ped) then
+            return
+        end
+        local late = c - tq.key_held >= 0.5
+        tq.key_held = nil
+        if not late and not in_first_person() then
+            toggle_token = math.max(math.floor(c * 1000), toggle_token + 1)
+            write_state(published or "none")
+        end
+        return
+    end
     if key_listen_at ~= nil or camera_key == 0 or camera_key == fp_key or game_keys[camera_key] then
         return
     end
@@ -1080,9 +1120,19 @@ local function camera_key_tick(ped: string)
         end
         return
     end
+    log("change-camera key")
+    if not in_first_person() and native_true("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false) and tq.turning_ahead(ped) then
+        tq.key_held = c
+        if fades_show() then -- as f7_pressed does, a moment later
+            fade_a = 1
+            fade_until(true)
+            fade_quick = true
+            tq.fade_max = tq.DRIVE_DARK_S
+        end
+        return
+    end
     toggle_token = math.max(math.floor(c * 1000), toggle_token + 1)
     write_state(published or "none")
-    log("change-camera key")
 end
 
 -- ---------------------------------------------------------------- context switches
@@ -1489,6 +1539,10 @@ local function context_tick(dt: number, ped: string, ctx: string, fp: boolean)
         fade_clear() -- begun just before a cutscene
     end
     if (not at_once and not from_cover and candidate_age < STABLE_S) or (fade and not covered() and candidate_age < STABLE_S + COVER_MAX_S) then
+        return
+    end
+    -- Got in in third person: our entry camera was not there to turn the game's ahead.
+    if ctx == "vehicle" and published == "board" and eye_phase == nil and view_of.vehicle and not fp and tq.turning_ahead(ped) then
         return
     end
     candidate = nil
@@ -1915,6 +1969,7 @@ local function eye_tick(dt: number, ped: string, seated: boolean, fp: boolean)
 
     if eye_cam == nil then -- start exactly where the game's camera is
         eye_age, eye_back, eye_view_for = 0, 0, 0
+        tq.eye_again = false
         eye_fov = rendered_fov() or eye_fov
         eye_fov_from = eye_fov
         eye_fov_to = if start_exit then fov_foot or eye_fov / FOV_RATIO
@@ -2014,7 +2069,11 @@ local function eye_tick(dt: number, ped: string, seated: boolean, fp: boolean)
         end
     else
         eye_view_for = if fp then eye_view_for + dt else 0
-        if eye_view_for >= EYE_IN_S or eye_back >= EYE_BACK_S then
+        if eye_view_for >= EYE_IN_S and math.abs(game_yaw) > 25 and not tq.eye_again and eye_age < 5 then
+            log(string.format("getting in: game camera %.0f deg off in first person, once more", game_yaw))
+            tq.eye_again = true
+            eye_phase, eye_view_for, eye_back = "out", 0, 0
+        elseif eye_view_for >= EYE_IN_S or eye_back >= EYE_BACK_S then
             eye_stop(true, string.format("seated; game camera off the body: third person %.0f, first person %.0f deg", eye_yaw_out, game_yaw))
         end
     end

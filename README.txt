@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.3.0
+First Person Enhanced for VODKA/LMB/Tequila 2.3.1
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -147,6 +147,8 @@ VODKA's "First-person view" must be ON (see INSTALL).
    If your vehicle view is third person, it changes once you are seated.
    Prefer to see the character getting in? Switch on "Third person while getting
    into vehicles" in the VISE menu (this was always on before 1.6.0).
+   Since 2.3.1 you also look straight ahead when you change to first person in a
+   vehicle with your camera key, or after getting in in third person.
 
 13. First person as a passenger (VISE menu, default OFF, new and little tested)
    For players who use third person in vehicles: while somebody else drives and
@@ -386,6 +388,10 @@ KNOWN LIMITATIONS
   small jump.
 - Getting in and out in first person is tested with cars only, not with
   motorbikes, boats or aircraft.
+- Looking ahead (2.3.1): your camera key was played on Tequila, the option "Third
+  person while getting into vehicles" only in a simulation. Pressing F7 itself in a
+  vehicle is not covered: the launcher switches at once, and you keep looking where
+  the third-person camera looked. Use your camera key instead.
 - First person as a passenger has had little testing, above all in fights. If the
   view does not change when it should, switch it off and post vise.log.
 - Larp More Better and Tequila: use F7 or your camera key to change the view, not
@@ -432,6 +438,12 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.3.1  Fixed: in a vehicle, first person could look to the side, in the direction you
+       looked before getting in. It happened when you changed to first person with
+       your camera key, and could happen with "Third person while getting into
+       vehicles" switched on. Now you look straight ahead.
+       Updating from 2.3.0: replace only scripts\viewmemory.luau. From older
+       versions: close the game and replace all three files.
 2.3.0  New (experimental): see the gun in your left hand in first person. Before, the
        hand looked empty. Off by default; switch it on in the VISE menu (see 19).
        Fixed: when you took something out of a car trunk in first person, you could be

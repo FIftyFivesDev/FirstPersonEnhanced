@@ -217,6 +217,14 @@ VODKA's "First-person view" must be ON (see INSTALL).
    It only works on game build 1.0.2.1; on any other build it does nothing.
    Switch it on in the VISE menu: Show the gun in your left hand (EXPERIMENTAL).
 
+20. Third-person camera distance (new in 2.3.1, VISE menu, default ON)
+   The game saves near or far separately for on foot, cars, bikes, boats and so on.
+   But when you get in in first person and the view then goes to third person, it
+   forgets to use the saved distance, and the camera stays close. Now your distance
+   comes back by itself. To choose it, use the game's own way: hold D-pad down, then
+   press Y. Set it once for each kind of vehicle.
+   It only works on game build 1.0.2.1; on any other build it does nothing.
+
 SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Remember aiming mode                               default ON   (see 5)
 - Remove camera-cut blink (EXPERIMENTAL)             default OFF  (see 7)
@@ -227,6 +235,7 @@ SETTINGS (F4 -> Extensions -> First Person Enhanced for VODKA/LMB/Tequila)
 - Third person when someone calls you (weapon out)   default ON   (see 8)
 - Third person when kissing                          default ON   (see 16)
 - Steady first person in planes and helicopters      default ON   (see 18)
+- Keep your third-person camera distance             default ON   (see 20)
 - Show the gun in your left hand (EXPERIMENTAL)      default OFF  (see 19)
 - Fast body turn in first person                     default ON   (see 2)
 - First person as a passenger                        default OFF  (see 13)
@@ -327,6 +336,9 @@ HOW IT WORKS (for the curious)
   function, which copies the still position over the shaken one, only in first person
   in planes and helicopters. Again only if the code there is exactly what it expects;
   switching it off puts the original address back. No game file is changed.
+- "Keep your third-person camera distance": right after the view goes from first to
+  third person, ViewMemory.dll sets the distance in the game's memory to the one the
+  game has saved, if it is another. One number; no game code and no game file is changed.
 - "Show the gun in your left hand": while it is on, ViewMemory.dll redirects one call in
   the game's memory (the check whether a gun is hidden in first person) through its own
   function. A gun attached to the left hand is drawn, for every other gun the game's own
@@ -375,8 +387,9 @@ KNOWN LIMITATIONS
   Vodka Continued and LMB have the same fix, but it has not been played there yet.
 - A view for each type of vehicle: played with cars, bikes, planes and helicopters so
   far. Boats work the same way, but are only tested in a simulation yet.
-- The steady view in planes and helicopters, the gun in the left hand and the fix for
-  car trunks have only been played on Tequila yet.
+- The steady view in planes and helicopters, the gun in the left hand, the fix for
+  car trunks and the camera distance have only been played on Tequila yet, the
+  distance with boats and cars only.
 - Holding a knife in first person, the arm looks bent a second or two after
   you draw it. That is the game's normal knife stance seen through VODKA's
   head camera (the same pose shows in third person); this pack can't change it.
@@ -442,8 +455,12 @@ CHANGES
        looked before getting in. It happened when you changed to first person with
        your camera key, and could happen with "Third person while getting into
        vehicles" switched on. Now you look straight ahead.
-       Updating from 2.3.0: replace only scripts\viewmemory.luau. From older
-       versions: close the game and replace all three files.
+       Fixed: your third-person camera distance (near or far) was lost when you got
+       into a vehicle in first person. Now it comes back by itself (see 20). There is
+       a switch in the VISE menu, on by default.
+       Updating from 2.3.0: close the game and replace mods\ViewMemory.dll and
+       scripts\viewmemory.luau. From older versions: replace all three files.
+       ViewMemory.log shows "ViewMemory 1.17 loaded".
 2.3.0  New (experimental): see the gun in your left hand in first person. Before, the
        hand looked empty. Off by default; switch it on in the VISE menu (see 19).
        Fixed: when you took something out of a car trunk in first person, you could be

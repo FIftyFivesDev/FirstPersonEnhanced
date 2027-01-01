@@ -10,6 +10,7 @@ Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB
 
 - Remembers first person separately for on foot, cars, bikes, boats, planes and helicopters
 - Steady first person in planes and helicopters: the view no longer jumps up and down in the cockpit
+- Keeps your third-person camera distance (near or far) when you get into a vehicle in first person
 - Shows the gun in your left hand in first person (experimental, off by default)
 - Steady first-person camera while getting in and out of cars
 - Your body turns as fast as your mouse in first person, and no longer gets stuck at car trunks

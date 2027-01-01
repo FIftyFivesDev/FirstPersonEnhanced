@@ -19,6 +19,7 @@
 //          helicopters (on by default), removes the game's camera-cut blink, adds first
 //          person to the game's camera menu and shows the gun in the left hand in first person
 //          (experimental, off by default). All redirect calls of the game in memory, nothing on disk.
+//          A fifth (on by default) puts the saved third-person camera distance back after first person.
 // Larp More Better (LMB, larp.exe) has the same F7 first person, but keeps the setting
 // and the keys in <LMB>\lmb.toml. There this DLL sits in <LMB>\mods and the scripts in
 // <LMB>\bin\scripts. Both can be installed: each copy only looks at its own program.
@@ -36,7 +37,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.16"
+#define VERSION "1.17"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -1050,6 +1051,8 @@ static BOOL read_option(const char *name, BOOL *on) {
     return TRUE;
 }
 
+static volatile LONG g_keep_distance = 1;  // the menu switch, as in viewmemory.luau
+static DWORD WINAPI distance_worker(LPVOID unused);
 static BYTE *view_mode(void);
 static DWORD WINAPI code_worker(LPVOID unused) {
     (void)unused;
@@ -1058,6 +1061,8 @@ static DWORD WINAPI code_worker(LPVOID unused) {
     g_img = img;
     if (!img) { logf("camera-cut blink / camera menu: game build 1.0.2.1 not found, nothing changed"); return 0; }
     for (int t = g_test ? 590 : 0; t < 600 && (blink_state(img, NULL) < 0 || slot_state(img, NULL) < 0); t++) Sleep(100); // code still loading
+    HANDLE dist = CreateThread(NULL, 0, distance_worker, NULL, 0, NULL);
+    if (dist) CloseHandle(dist);
     BOOL blink_ok = blink_state(img, NULL) >= 0, slot_ok = slot_state(img, NULL) >= 0, air_ok = air_state(img) >= 0, gun_ok = gun_state(img, NULL) >= 0;
     if (!blink_ok) logf("camera-cut blink: unexpected code (changed by another mod?), left alone");
     if (!slot_ok) logf("camera menu: unexpected code (another first-person mod?), left alone");
@@ -1079,6 +1084,8 @@ static DWORD WINAPI code_worker(LPVOID unused) {
         if (!loaded || m != st_m) {
             BOOL before = skip, slot_before = slot, air_before = air, gun_before = gun;
             if (read_option("no_cut_blink", &skip) && read_option("camera_menu_slot", &slot) && read_option("steady_air_view", &air) && read_option("left_hand_gun", &gun)) { st_m = m; loaded = TRUE; }
+            BOOL keep = TRUE;
+            if (loaded && read_option("keep_distance", &keep)) InterlockedExchange(&g_keep_distance, keep);
             if (air != air_before) air_writes = 0;
             if (gun != gun_before) gun_writes = 0;
             if (skip != before) writes = 0;
@@ -1162,7 +1169,7 @@ static volatile BYTE *g_tq_on;    // Tequila's first person: 0 / 1
 static volatile LONG *g_tq_fov;   // its FOV from side to side (a float, 0 = the game's own)
 static BOOL g_direct;             // the menu option, and the byte has been found
 
-static BOOL writable(const volatile void *at) {
+static BOOL writable(const volatile void *at) { // plain data only
     MEMORY_BASIC_INFORMATION mi;
     return VirtualQuery((const void *)at, &mi, sizeof mi) && mi.State == MEM_COMMIT && (mi.Protect == PAGE_READWRITE || mi.Protect == PAGE_WRITECOPY);
 }
@@ -1198,24 +1205,97 @@ static BOOL find_tequila_values(void) {
     return TRUE;
 }
 
-// The game's own view mode (2 = first person), looked up like its accessor at +0x5073C40 does.
-static BYTE *view_mode(void) {
+// A part of the game's state, looked up like its own accessor at img + rva does.
+static BYTE *game_part(DWORD rva, DWORD start, DWORD want) {
     BYTE *img = g_img, c[27], group[0x110], tag, *table;
-    if (!img || !peek(img + 0x5073C40, c, sizeof c) || memcmp(c + 22, "\xB9\xD4\x2B\x57\x00", 5) != 0) return NULL;
-    BYTE *at = img + 0x5073C40;
+    if (!img || !peek(img + rva, c, sizeof c) || c[22] != 0xB9 || memcmp(c + 23, &start, 4) != 0) return NULL;
+    BYTE *at = img + rva;
     int d[3]; memcpy(&d[0], c + 5, 4); memcpy(&d[1], c + 11, 4); memcpy(&d[2], c + 18, 4);
     DWORD n;
     if (!peek(at + 9 + d[0], &tag, 1) || !peek(at + 15 + d[1], &n, 4) || !peek(at + 22 + d[2], &table, 8) || !n || (n & (n - 1))) return NULL;
     for (DWORD k = 0; k < n && k < 4096; k++) {
-        if (!peek(table + (SIZE_T)((0x572BD4 + k) & (n - 1)) * 0x110, group, sizeof group)) return NULL;
+        if (!peek(table + (SIZE_T)((start + k) & (n - 1)) * 0x110, group, sizeof group)) return NULL;
         for (int e = 0; e < 16; e++) {
             DWORD id; memcpy(&id, group + 0x10 + e * 16, 4);
-            if (group[e] != tag || id != 0x2B95EA5E) continue;
-            BYTE *view; memcpy(&view, group + 0x18 + e * 16, 8);
-            return view ? view + 0x98 : NULL;
+            if (group[e] != tag || id != want) continue;
+            BYTE *part; memcpy(&part, group + 0x18 + e * 16, 8);
+            return part;
         }
     }
     return NULL;
+}
+// The game's own view mode (2 = first person).
+static BYTE *view_mode(void) {
+    BYTE *view = game_part(0x5073C40, 0x572BD4, 0x2B95EA5E);
+    return view ? view + 0x98 : NULL;
+}
+
+// ---------------------------------------------------------------- third-person camera distance
+// The game saves the distance (2 = normal, 3 = far) per situation at view +0xBC.. and puts it
+// back in the one frame in which the player sits down or gets out, but not in first person
+// (+0xD47A57). Getting in in first person and then going to third person misses that frame and
+// the camera stays close. So put it back once first person has ended, by the value the game
+// itself would set (+0x5710FC0): the chosen distance at +0xAC, one lower than the saved one.
+static BOOL distance_known(void) { // the code these offsets were read from
+    static const struct { DWORD rva; int n; const char *is; } part[] = {
+        {0xD47A57, 7, "\x83\xB9\x98\x00\x00\x00\x02"}, {0xD47B49, 7, "\x48\x8B\x90\xC8\x00\x00\x00"},
+        {0xD47B5F, 7, "\x83\xB9\x2C\x01\x00\x00\x01"}, {0xD47B68, 7, "\x83\xB9\x88\x00\x00\x00\x00"},
+        {0xD47B71, 6, "\x8A\x82\xFA\x00\x00\x00"}, {0x6DE5DF, 7, "\x8B\x84\x86\xBC\x00\x00\x00"},
+        {0x5710FDF, 10, "\xC7\x86\xAC\x00\x00\x00\x01\x00\x00\x00"}, {0x5711006, 10, "\xC7\x86\xAC\x00\x00\x00\x02\x00\x00\x00"}};
+    for (int i = 0; i < 8; i++) {
+        BYTE b[10];
+        if (!peek(g_img + part[i].rva, b, part[i].n) || memcmp(b, part[i].is, part[i].n) != 0) return FALSE;
+    }
+    return TRUE;
+}
+// Which saved distance applies, as the game's +0xD47B40: 0 on foot, 1 cars, 2 bikes, 3 and 4 others. -1 = unknown.
+static int distance_slot(const BYTE *player) {
+    BYTE *vehicle, kind; int seat; DWORD in;
+    if (!player || !peek(player + 0xC8, &vehicle, 8)) return -1;
+    if (!vehicle) return 0;
+    if (!peek(player + 0x12C, &in, 4) || !peek(player + 0x88, &seat, 4)) return -1;
+    if (in != 1 && seat < 0) return 0;
+    if (!peek(vehicle + 0xFA, &kind, 1)) return -1;
+    return kind >= 9 && kind <= 11 ? 3 : kind == 7 || kind == 8 ? 2 : kind == 5 || kind == 6 || kind == 1 ? 4 : 1;
+}
+typedef struct { DWORD mode; ULONGLONG left; int writes; } Distance;
+// v = view +0x98..+0xF8. The value for +0xAC, or -1 to leave it alone.
+static int distance_due(const BYTE *v, int slot, Distance *d, ULONGLONG now) {
+    DWORD mode, chosen, saved;
+    memcpy(&mode, v, 4); memcpy(&chosen, v + 0xAC - 0x98, 4);
+    if (d->mode == 2 && mode == 0) { d->left = now; d->writes = 0; }
+    d->mode = mode;
+    if (mode != 0 || !d->left || now - d->left < 50 || now - d->left > 1500 || d->writes >= 3 || slot < 0 || slot > 4) return -1;
+    if (v[0xE8 - 0x98] != 1 || v[0xD0 - 0x98]) return -1; // no saved distances, or a mission's own camera
+    memcpy(&saved, v + 0xBC - 0x98 + slot * 4, 4);
+    if ((saved != 2 && saved != 3) || (chosen != 1 && chosen != 2) || chosen == saved - 1) return -1;
+    d->writes++;
+    return (int)saved - 1;
+}
+static DWORD WINAPI distance_worker(LPVOID unused) {
+    (void)unused;
+    static const char *where[] = {"on foot", "cars", "bikes", "boats or aircraft", "boats or aircraft"};
+    Distance d = {0, 0, 0};
+    BYTE *view = NULL, *player = NULL, v[0x60];
+    int lines = 0;
+    for (int t = 0; !distance_known(); t++) { // code still loading
+        if (t == 120) { logf("camera distance: unexpected code (changed by another mod?), left alone"); return 0; }
+        Sleep(500);
+    }
+    for (int n = 0;; n++, Sleep(10)) {
+        if (!g_keep_distance) { d.left = 0; Sleep(250); continue; }
+        if (n % 25 == 0 || !view) {
+            view = game_part(0x5073C40, 0x572BD4, 0x2B95EA5E);
+            player = game_part(0x4EA4D10, 0x45A483, 0x22D241F4);
+            if (!view) { Sleep(250); continue; }
+        }
+        if (!peek(view + 0x98, v, sizeof v)) { view = NULL; continue; }
+        int slot = distance_slot(player), to = distance_due(v, slot, &d, GetTickCount64());
+        if (to < 0 || !writable(view + 0xAC)) continue;
+        LONG was; memcpy(&was, v + 0xAC - 0x98, 4);
+        if (InterlockedCompareExchange((volatile LONG *)(view + 0xAC), to, was) == was && lines++ < 200)
+            logf("camera distance: %s again (%s)", to == 2 ? "far" : "normal", where[slot]);
+    }
 }
 
 // Out of first person, the camera must not land in the sea at the map's origin: the script

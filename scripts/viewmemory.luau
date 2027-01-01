@@ -24,7 +24,7 @@
 -- (nil = never touched = off for all three), and "steady_air_view" keeps the view still
 -- in planes and helicopters (nil = on).
 
-local VERSION = "1.63"
+local VERSION = "1.64"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -217,6 +217,12 @@ if okmenu and type(MenuBridge) == "table" then
         stored("steady_air_view", true), function(value: boolean)
             vise.storage.set("steady_air_view", value) -- ViewMemory.dll applies it within a second
             log("steady view in aircraft: " .. (if value then "ON" else "OFF"))
+        end)
+    page:add_toggle("keep_distance", "Keep your third-person camera distance",
+        "The game saves near or far separately for on foot, cars, bikes and so on, but forgets to use it when you get in in first person. On: it is put back when the view goes to third person. Only for game build 1.0.2.1. Default: On.",
+        stored("keep_distance", true), function(value: boolean)
+            vise.storage.set("keep_distance", value) -- ViewMemory.dll applies it within a second
+            log("keep the camera distance: " .. (if value then "ON" else "OFF"))
         end)
     page:add_toggle("left_hand_gun", "Show the gun in your left hand (EXPERIMENTAL)",
         "In first person the game does not draw a second gun you hold in the left hand. On: it is drawn. A long gun on your back stays hidden. Experimental: only for game build 1.0.2.1. Default: Off.",

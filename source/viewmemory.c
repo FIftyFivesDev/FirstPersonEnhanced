@@ -24,7 +24,7 @@
 // and the keys in <LMB>\lmb.toml. There this DLL sits in <LMB>\mods and the scripts in
 // <LMB>\bin\scripts. Both can be installed: each copy only looks at its own program.
 // Tequila (tequila.exe, classic and native) works like VODKA, with its own data folder and
-// a fixed F7. There the files go into its main folder, as with VODKA.
+// F7 (since 1.0.1 another key can be set). There the files go into its main folder, as with VODKA.
 // Files:   <VODKA>\mods\ViewMemory.ini (remembered views), <VODKA>\mods\ViewMemory.log
 //
 // Build: zig cc -target x86_64-windows-gnu -shared -O2 -s -o ViewMemory.dll viewmemory.c viewmemory.rc -luser32
@@ -37,7 +37,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define VERSION "1.18"
+#define VERSION "1.19"
 #define POLL_MS 20
 #define BINDINGS_POLL_MS 250
 #define CONFIRM_MS 1500
@@ -282,7 +282,12 @@ static void find_paths(void) {
     // VODKA folder = folder of the host exe (vodka.exe); fall back to parent of mods\.
     GetModuleFileNameW(NULL, g_vodka, MAXP); parent_dir(g_vodka);
     wchar_t probe[MAXP]; join(probe, g_vodka, L"scripts");
-    if (!exists(probe)) { GetModuleFileNameW(g_self, g_vodka, MAXP); parent_dir(g_vodka); parent_dir(g_vodka); }
+    wchar_t own[MAXP]; GetModuleFileNameW(g_self, own, MAXP); parent_dir(own); parent_dir(own);
+    BOOL exe_has = exists(probe);
+    join(probe, own, L"scripts");
+    // Tequila 2.0 copies the mods' files into native\\ as well, beside its exe. VISE still runs
+    // the scripts beside the mods folder this DLL was loaded from; the copy is never written to.
+    if (!exe_has || (tequila_host() && exists(probe))) wcscpy(g_vodka, own);
 
     join(g_state, g_vodka, L"scripts\\.data\\viewmemory.json");
     wchar_t mods[MAXP]; GetModuleFileNameW(g_self, mods, MAXP); parent_dir(mods);
@@ -514,9 +519,30 @@ static BOOL read_bindings(Binding *fp_key, Binding *rs, KeyList *rs_all) {
 }
 
 // VODKA 0.9.1 can change or switch off its first-person key (settings.ini).
+// Tequila has the same setting since 1.0.1. Before, F7 was fixed there, and settings imported from
+// VODKA could still name another key, so look whether this Tequila knows the setting.
+static BOOL tequila_has_key(void) {
+    static int known = -1;
+    if (known >= 0) return known;
+    const BYTE *m = (const BYTE *)GetModuleHandleW(L"tequila_native.dll");
+    if (!m) m = (const BYTE *)GetModuleHandleW(NULL); // classic
+    static const char name[] = "LARP_FIRST_PERSON_KEY";
+    const int n = sizeof name - 1;
+    const IMAGE_NT_HEADERS64 *nt = (const IMAGE_NT_HEADERS64 *)(m + ((const IMAGE_DOS_HEADER *)m)->e_lfanew);
+    const IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+    known = 0;
+    for (int k = 0; k < nt->FileHeader.NumberOfSections && !known; k++, s++) {
+        if (memcmp(s->Name, ".rdata", 7) != 0 || s->Misc.VirtualSize < 64) continue;
+        const BYTE *p = m + s->VirtualAddress, *end = p + s->Misc.VirtualSize - n;
+        while (p < end && (p = memchr(p, 'L', end - p)) != NULL) {
+            if (memcmp(p, name, n) == 0) { known = 1; break; }
+            p++;
+        }
+    }
+    return known;
+}
 static void vodka_fp_key(Binding *key) {
-    // F7 is fixed there. Settings imported from VODKA can still name another key.
-    if (g_lmb || tequila_host()) return;
+    if (g_lmb || (tequila_host() && !tequila_has_key())) return;
     char *doc = read_settings(), v[32];
     if (!doc) return;
     if (ini_value(doc, "first_person_key", v, sizeof v)) {

@@ -1,4 +1,4 @@
-First Person Enhanced for VODKA/LMB/Tequila 2.3.2
+First Person Enhanced for VODKA/LMB/Tequila 2.3.3
 =================================================
 
 Improvements and fixes for VODKA's first-person view (F7) in GTA VI. You can
@@ -267,16 +267,17 @@ Changes apply at once and are kept between sessions.
 
 REQUIREMENTS
 - VODKA, Larp More Better or Tequila, with VISE. Tested on VODKA 0.9.2 with VISE
-  0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 with VISE 0.9.10, GTA VI build
-  1.0.2.1. This version was played on Tequila 1.1.0 (native) on foot, in cars and
-  while throwing; the gun in the left hand was tested on Tequila 1.0.1-rc2.
+  0.9.9, Larp More Better 0.8.1 and Tequila 0.7.2 to 2.0.0 with VISE 0.9.10, GTA VI
+  build 1.0.2.1. The fix for Tequila 2.0 was played on Tequila 2.0.0 on foot, in a
+  car, in a helicopter and while throwing.
+  Tequila 2.0 needs version 2.3.3 or newer of this pack.
   New versions are now mainly tested on Tequila. The other launchers are still
   supported, but get less testing, so please report problems there.
 - For the settings: VISE's menu (vise-menu, part of VISE). Without it all
   settings keep their defaults.
 - VODKA "First-person view" ON (see INSTALL, step 2)
 - VODKA "First-person key" not set to Off (F7 is the default;
-  LMB and Tequila always use F7; since Tequila 0.8.2 it can be turned off: leave it on F7)
+   LMB always uses F7; Tequila's key can be changed since 1.0.1, but do not turn it off)
 - VODKA "Native mods" enabled (it is by default)
 - Single player only
 
@@ -372,7 +373,7 @@ HOW IT WORKS (for the curious)
 - In Larp More Better the DLL reads the first-person setting and the keys from
   lmb.toml instead (it never writes to it) and ignores VODKA's files.
 - In Tequila the DLL reads Tequila's own settings.ini and ignores VODKA's files. It
-  always presses F7 there, also when settings imported from VODKA name another key.
+  presses F7 there, or the first-person key you set in Tequila 1.0.1 or newer.
 - In Tequila's native version, "Switch view without the F7 message" and your own
   first-person FOV change two values in Tequila's memory: first person on/off and
   its FOV. Only if the code that uses them is exactly what the DLL expects. No
@@ -439,6 +440,7 @@ TROUBLESHOOTING
   step 2) and check that "First-person key" is not Off.
 - V opens the map instead of changing the camera: your key layout uses V for
   the map (the default in VODKA and LMB). See 10.
+- Tequila 2.0 and the view does not switch by itself: update to 2.3.3 or newer.
 - ViewMemory.log says "no data from viewmemory.luau yet": the DLL works, but
   the scripts don't run. Check that VISE is installed (VODKA\vise.log must
   exist), that no other loader such as ViceHook.dll in mods\ replaces VISE
@@ -464,7 +466,9 @@ COMPATIBILITY
 - Microsoft Defender reports the ViewMemory.dll of 2.0.0 as "Wacatac.B!ml" since
   29 December 2026. Names ending in "!ml" are guesses by machine learning. The
   DLL is built from the included source and makes no network connections. Since 2.1.0
-  it carries its name, version and source address (Properties > Details). If your
+  it carries its name, version and source address (Properties > Details). On 2 January
+  2027 it also reported the DLLs of 2.1.1 and 2.3.0 ("Wacatac.C!ml", "Wacatac.B!ml").
+  If you still have one of those, take the newest version instead. If your
   antivirus reports it, please tell me the exact name and the mod version.
 
 THANKS
@@ -472,6 +476,18 @@ NativeFirstPerson (0xAuro) and @reqlay for finding the game's hidden first-perso
 camera menu entry. No code from NativeFirstPerson is used.
 
 CHANGES
+2.3.3  Fixed: with Tequila 2.0 the mod no longer switched the view by itself (no
+       remembered views, no third person in cover or when throwing, the camera key did
+       nothing). Tequila 2.0 keeps a second copy of the script files in native\scripts,
+       and the DLL looked there instead of in the main folder.
+       New: if you have changed Tequila's own first-person key (possible since Tequila
+       1.0.1), the mod uses that key now instead of always pressing F7.
+       Fixed: if another window was in front of the game just when the view had to
+       change, the next fade to black could be missing, and a parachute landing right
+       after it could shake again. Tested outside the game only.
+       Updating from 2.3.2: close the game and replace mods\ViewMemory.dll and
+       scripts\viewmemory.luau. From older versions: replace all three files.
+       ViewMemory.log shows "ViewMemory 1.19 loaded".
 2.3.2  Changed: the gun in your left hand is now shown by default (see 19). If you have
        used the switch in the VISE menu before, your own choice stays.
        Fixed: the screen could go black for over a second although the view did not

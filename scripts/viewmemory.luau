@@ -24,7 +24,7 @@
 -- "left_hand_gun" shows the gun in the left hand and "steady_air_view" keeps the view
 -- still in planes and helicopters (nil = on for both).
 
-local VERSION = "1.65"
+local VERSION = "1.66"
 
 local function log(m: string)
     vise.log("viewmemory: " .. m)
@@ -1576,7 +1576,12 @@ function tq.take_views()
     end
 end
 -- Did the change we went black for come? If not, no more black until one does.
+-- It may also come late: the DLL waits while another window is in front.
 function tq.check_switch(fp: boolean)
+    if tq.no_switch and fp == tq.late and published == tq.want_ctx and tq.dll_page() ~= nil then
+        tq.no_switch, tq.late = false, nil
+        log("the view has followed after all: fades are back")
+    end
     if tq.want == nil then
         return
     elseif published ~= tq.want_ctx then
@@ -1585,6 +1590,7 @@ function tq.check_switch(fp: boolean)
         tq.want = nil
         tq.no_switch = false
     elseif vise.time.clock() - tq.want_at > 1.2 then
+        tq.late = tq.want
         tq.want = nil
         if not tq.no_switch then
             tq.no_switch = true

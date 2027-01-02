@@ -2,7 +2,7 @@
 
 Improvements and fixes for the first-person view of VODKA, Larp More Better (LMB / LARP) and Tequila in GTA VI. Needs VISE. Single player only.
 
-**Version 2.3.2.** All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
+**Version 2.3.3.** Tequila 2.0 needs this version or newer. All features, settings, install steps, known limitations and the changelog are in [README.txt](README.txt).
 
 **Mainly tested on Tequila.** The other launchers are still supported, but new versions get less testing there. Please report problems.
 
